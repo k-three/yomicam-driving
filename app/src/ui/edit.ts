@@ -2,7 +2,9 @@
  *  運行中の記録も確定済みの記録も同じ形（Trip）なので、同じ画面で直せる。
  *  Apps Script 版では運行中の状態が別シートの状態JSONだったため手で直せず、
  *  「おかしいと分かっても直せない」状態が起きていた。ここではそれが起きない。 */
-import type { AlcoholCheck, Child, Config, Contact, Stop, Trip, Vehicle } from '../domain/types';
+import type { AlcoholCheck, Child, Config, Contact, Distance, Stop, Trip, Vehicle } from '../domain/types';
+import { BASE_POINT, ROUNDING_LABEL } from '../domain/mileage';
+import { normSchool } from '../domain/time';
 import { shrink } from './photo';
 import type { TripPatch } from '../store/store';
 
@@ -212,7 +214,18 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     <td><input name="v-name-${i}" value="${esc(v.name)}" placeholder="ハイエース"></td>
     <td><input name="v-regno-${i}" value="${esc(v.regno)}" placeholder="沖縄500あ00-00"></td>
     <td><input name="v-active-${i}" type="checkbox"${v.active ? ' checked' : ''}></td>
+    <td><input name="v-company-${i}" type="checkbox"${v.company ? ' checked' : ''}
+      title="社用車はガソリン代（距離に応じた支払い）の対象にしない"></td>
     <td><button type="button" class="mini danger" data-del-veh="${i}">削除</button></td></tr>`;
+  // ガソリン代の区間距離。地点は「拠点」か学校
+  const points = [BASE_POINT, ...config.schools];
+  const distRow = (x: Distance, i: number) => `<tr data-dist="${i}">
+    <td><select name="d-a-${i}">${opts(withCurrent(points, x.a), x.a)}</select></td>
+    <td><select name="d-b-${i}">${opts(withCurrent(points, x.b), x.b)}</select></td>
+    <td><input name="d-km-${i}" type="number" min="0.1" max="99.9" step="0.1" value="${x.km || ''}" placeholder="3.4"></td>
+    <td><button type="button" class="mini danger" data-del-dist="${i}">削除</button></td></tr>`;
+  const payDrivers = config.drivers.concat(
+    config.mileage.drivers.filter(x => !config.drivers.includes(x)));
   const contactRow = (c: Contact, i: number) => `<tr data-contact="${i}">
     <td><input name="c-name-${i}" value="${esc(c.name)}" placeholder="安全管理者"></td>
     <td><input name="c-phone-${i}" value="${esc(c.phone)}" type="tel" inputmode="tel" placeholder="090-0000-0000"></td>
@@ -247,7 +260,7 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       使わなくなった車両は<b>「使用」のチェックを外す</b>と、運転手の選択肢から消えます
       （過去の記録はそのまま残ります）。「削除」は入力を間違えたときに使ってください。</p>
     <table class="stops"><thead><tr>
-      <th>車両</th><th>自動車登録番号</th><th>使用</th><th></th></tr></thead>
+      <th>車両</th><th>自動車登録番号</th><th>使用</th><th>社用車</th><th></th></tr></thead>
       <tbody data-vehs>${config.vehicles.map(vehRow).join('')}</tbody></table>
     <button type="button" class="mini" data-add-veh>＋ 車両を追加</button>
 
@@ -257,7 +270,26 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     <table class="stops"><thead><tr>
       <th>名前</th><th>電話番号</th><th>メモ</th><th></th></tr></thead>
       <tbody data-contacts>${config.contacts.map(contactRow).join('')}</tbody></table>
-    <button type="button" class="mini" data-add-contact>＋ 連絡先を追加</button>`);
+    <button type="button" class="mini" data-add-contact>＋ 連絡先を追加</button>
+
+    <p class="sub">ガソリン代（距離に応じた支払い）</p>
+    <p class="note">自家用車で送迎している人に、走った距離 × 単価で支払う額を「月次帳票」の
+      <b>送迎ガソリン代算出表</b>に出します。拠点はすべて1つの代表地点「拠点」として数えます。
+      <b>社用車</b>にチェックした車両で走った分は数えません。</p>
+    <div class="grid2">
+      ${row('単価（円/km）', `<input name="m-rate" type="number" min="1" step="0.1" value="${config.mileage.rate}">`)}
+      ${row('円未満', `<select name="m-rounding">${(['floor', 'round'] as const).map(r =>
+        `<option value="${r}"${config.mileage.rounding === r ? ' selected' : ''}>${ROUNDING_LABEL[r]}</option>`).join('')}</select>`)}
+    </div>
+    <p class="note" style="margin-bottom:4px">ガソリン代を支払う運転者</p>
+    <div class="paydrivers">${payDrivers.map(n => `<label class="chk"><input type="checkbox" name="m-driver"
+      value="${esc(n)}"${config.mileage.drivers.includes(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')}</div>
+    <p class="note" style="margin:10px 0 4px">区間距離（片道・km）。向きは問いません（行きも帰りも同じ距離）。
+      Google マップなどで測った値を入れてください。</p>
+    <table class="stops"><thead><tr><th>地点</th><th>地点</th><th>km</th><th></th></tr></thead>
+      <tbody data-dists>${config.distances.map(distRow).join('')}</tbody></table>
+    <button type="button" class="mini" data-add-dist>＋ 区間を追加</button>
+    <p class="note">運転者や学校を上の欄で増やしたときは、いったん保存して開き直すと、ここの選択肢にも出ます。</p>`);
 
   const kids = d.querySelector<HTMLElement>('[data-kids]')!;
   let k = config.children.length;
@@ -293,6 +325,16 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     contacts.querySelector<HTMLInputElement>('tr:last-child input')?.focus();
   });
 
+  const dists = d.querySelector<HTMLElement>('[data-dists]')!;
+  let di = config.distances.length;
+  const bindDistDel = () => dists.querySelectorAll<HTMLElement>('[data-del-dist]').forEach(b =>
+    b.onclick = () => b.closest('tr')!.remove());
+  bindDistDel();
+  d.querySelector('[data-add-dist]')!.addEventListener('click', () => {
+    dists.insertAdjacentHTML('beforeend', distRow({ a: BASE_POINT, b: config.schools[0] ?? '', km: 0 }, di++));
+    bindDistDel();
+  });
+
   const list = (name: string) => val(d, name).split('\n').map(s => s.trim()).filter(Boolean);
   wire(d, () => {
     const children: Child[] = [];
@@ -314,7 +356,8 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       const i = tr.dataset.veh!;
       const name = val(tr, `v-name-${i}`);
       if (!name) continue;                       // 空の行は無視する
-      vehicles.push({ name, regno: val(tr, `v-regno-${i}`), active: checked(tr, `v-active-${i}`) });
+      vehicles.push({ name, regno: val(tr, `v-regno-${i}`), active: checked(tr, `v-active-${i}`),
+                      company: checked(tr, `v-company-${i}`) });
     }
     if (!vehicles.length) return '車両を1台以上入れてください。';
     // 同じ名前が2つあると、運行状況が車両ごとにまとまらなくなる
@@ -329,8 +372,27 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       if (!/^[0-9+\-()]+$/.test(phone)) return `電話番号の形が違います：${phone}`;
       contactList.push({ name, phone, note: val(tr, `c-note-${i}`) });
     }
+    const rate = Number(val(d, 'm-rate'));
+    if (!(rate > 0 && rate <= 1000)) return 'ガソリン代の単価（円/km）を正しく入れてください。';
+    const distances: Distance[] = [];
+    const seen = new Set<string>();
+    const key = (p: string) => (p === BASE_POINT ? p : normSchool(p));
+    for (const tr of dists.querySelectorAll<HTMLElement>('[data-dist]')) {
+      const i = tr.dataset.dist!;
+      const a = val(tr, `d-a-${i}`), b = val(tr, `d-b-${i}`), kmText = val(tr, `d-km-${i}`);
+      if (!kmText) continue;                      // 距離が空の行は無視する
+      const km = Number(kmText);
+      if (key(a) === key(b)) return `区間距離：同じ地点どうしになっています（${a}）。`;
+      if (!(km > 0 && km < 100)) return `区間距離：${a}↔${b} の距離を正しく入れてください。`;
+      const pair = [key(a), key(b)].sort().join('|');
+      if (seen.has(pair)) return `区間距離：${a}↔${b} が2回登録されています。`;
+      seen.add(pair);
+      distances.push({ a, b, km: Math.round(km * 10) / 10 });
+    }
+    const payTo = [...d.querySelectorAll<HTMLInputElement>('[name=m-driver]:checked')].map(x => x.value);
     handlers.save({ drivers, schools, bases: list('bases'), inspectors: list('inspectors'),
-                    vehicles, children, contacts: contactList });
+                    vehicles, children, contacts: contactList, distances,
+                    mileage: { rate, rounding: val(d, 'm-rounding') === 'round' ? 'round' : 'floor', drivers: payTo } });
     return null;
   });
 }

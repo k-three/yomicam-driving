@@ -194,7 +194,7 @@ export class AdminApp {
         bad ? `⚠ 要確認 ${bad}件` : '✓ 要確認なし'}</span>
       <span class="when"><input type="month" id="ym" value="${esc(this.month)}"></span>
     </div>
-    <section><h2>帳票</h2>${(['insurance', 'alcohol', 'trips', 'review'] as ReportKind[]).map(card).join('')}
+    <section><h2>帳票</h2>${(['insurance', 'alcohol', 'trips', 'mileage', 'review'] as ReportKind[]).map(card).join('')}
       <p class="note">「印刷 / PDF」はブラウザの印刷画面が開きます。送信先で「PDFに保存」を選べばそのまま提出できます（A4・余白・見出しの繰り返しは設定済み）。</p>
     </section>
 

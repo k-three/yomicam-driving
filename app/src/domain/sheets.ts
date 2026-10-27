@@ -4,10 +4,11 @@ import type { AlcoholCheck, Config, Trip } from './types';
 import { BRACKETS, buildAlcoholReport, buildInsuranceReport, buildTripReport,
          riderNames, summarize, totalCount } from './reports';
 import { buildReview } from './review';
+import { buildMileageReport, kmText, ROUNDING_LABEL, yenText } from './mileage';
 import { elapsed, hm } from './time';
 import type { SheetSpec } from '../export/xlsx';
 
-export type ReportKind = 'insurance' | 'alcohol' | 'trips' | 'review';
+export type ReportKind = 'insurance' | 'alcohol' | 'trips' | 'mileage' | 'review';
 
 /** ダウンロードするファイル名は半角英数にしてある。
  *  ブラウザによっては日本語のファイル名が落ちて「download」という名前で
@@ -19,6 +20,8 @@ export const REPORT: Record<ReportKind, { label: string; file: string; note: str
     note: '運転者・1日で1行。保存義務は1年です。' },
   trips: { label: '運行日報（内部管理用）', file: 'yomicam_trips',
     note: '1運行1行。提出物ではなく、社内の確認用です。' },
+  mileage: { label: '送迎ガソリン代算出表', file: 'yomicam_mileage',
+    note: '設定で「ガソリン代を支払う運転者」にした人ごとに、区間距離 × 単価で算出します。1人1枚と、全員の支払額一覧。' },
   review: { label: '要確認一覧（提出前チェック）', file: 'yomicam_review',
     note: '誤入力・記録漏れの疑いを機械的に洗い出したものです。提出前にここを空にしてください。' },
 };
@@ -69,6 +72,55 @@ export function reportSheets(kind: ReportKind, src: Source): SheetSpec[] {
                            hm(elapsed(t.departAt, t.returnAt)), totalCount(t), riderNames(t),
                            summarize(t), t.mokushi ? '済' : '', t.handover ? '済' : '', t.note]),
     }];
+  }
+
+  if (kind === 'mileage') {
+    const r = buildMileageReport(trips, config, ym);
+    const s = r.settings;
+    const rule = `単価 ${s.rate}円/km（${ROUNDING_LABEL[s.rounding]}）`;
+    const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+    const count = r.people.reduce((n, p) => n + p.count, 0);
+    const total = r.people.reduce((n, p) => n + p.total, 0);
+    const summary: SheetSpec = {
+      name: '支払額一覧', title: `${m}　送迎ガソリン代　支払額一覧`, landscape: false,
+      note: s.drivers.length
+        ? `${rule}。全拠点を指定の代表地点として算出した。`
+        : '設定の「ガソリン代を支払う運転者」がまだ選ばれていません。',
+      head: ['運転者', '移動回数', '走行距離', '支払額', '距離が未登録の区間'],
+      rows: [
+        ...r.people.map(p => [p.driver, `${p.count}回`, kmText(p.total), yenText(p.yen),
+                              p.missing.length ? `${p.missing.length}件（支払額に入っていない）` : '']),
+        ...(r.people.length > 1
+          ? [['合計', `${count}回`, kmText(total), yenText(r.people.reduce((n, p) => n + p.yen, 0)), '']] : []),
+      ],
+    };
+    // シート名は Excel の決まり（31文字まで・使えない記号あり）に合わせ、重ならないようにする
+    const names = new Set(['支払額一覧']);
+    const sheetName = (d: string) => {
+      let n = d.replace(/[:\\/?*[\]]/g, '').slice(0, 28) || '運転者';
+      for (let i = 2; names.has(n); i++) n = `${n.slice(0, 26)}(${i})`;
+      names.add(n);
+      return n;
+    };
+    return [summary, ...r.people.map<SheetSpec>(p => ({
+      name: sheetName(p.driver), title: `${m}　送迎ガソリン代算出表　${p.driver}`, landscape: false,
+      note: '全拠点を指定の代表地点として算出した。区間距離（片道）は設定に登録した値（Google マップで計測）。',
+      head: ['移動区間', '区間距離（片道）', '回数', '走行距離'],
+      rows: [
+        ...p.segments.map(x => [x.seg, x.d === null ? '未登録' : kmText(x.d), `${x.count}回`,
+                                x.d === null ? '—' : kmText(x.total)]),
+        ['合計', '', `${p.count}回`, kmText(p.total)],
+      ],
+      after: [
+        { text: `支払単価 ${s.rate}円/km　　支払額 ${yenText(p.yen)}（${ROUNDING_LABEL[s.rounding]}）` },
+        ...(p.missing.length
+          ? [{ text: `⚠ 距離が未登録の区間が ${p.missing.length}回分あり、支払額に入っていません（設定の区間距離に登録してください）` }]
+          : []),
+        { title: '移動明細', head: ['日付', 'スタッフ', '出発地', '到着地', '移動区間', '回数'],
+          rows: p.legs.map(l => [md(l.date), l.driver, l.from, l.to, l.seg, '1回']) },
+        { text: `移動回数合計　${p.count}回` },
+      ],
+    }))];
   }
 
   const findings = buildReview(trips, checks, config, ym);

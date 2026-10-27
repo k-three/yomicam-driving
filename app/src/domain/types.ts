@@ -60,7 +60,25 @@ export type AlcoholCheck = {
   photo?: boolean;
 };
 
-export type Vehicle = { name: string; regno: string; active: boolean };
+export type Vehicle = {
+  name: string; regno: string; active: boolean;
+  /** 社用車。ガソリン代（距離に応じた支払い）の対象にしない */
+  company?: boolean;
+};
+
+/** 2地点間の片道の距離（km）。向きは問わない（a→b も b→a も同じ距離）。
+ *  地点は学校名か「拠点」。拠点はすべて1つの代表地点として扱う。 */
+export type Distance = { a: string; b: string; km: number };
+
+/** ガソリン代（距離に応じた支払い）の決め方 */
+export type MileageSettings = {
+  /** 1km あたりの単価（円） */
+  rate: number;
+  /** 円未満の扱い */
+  rounding: 'floor' | 'round';
+  /** 支払う運転者（自家用車で送迎している人） */
+  drivers: string[];
+};
 
 /** 送迎する児童。氏名はこのリポジトリに置かず、管理画面の「設定」から
  *  登録して Firestore（config/master）に保存する。 */
@@ -87,6 +105,9 @@ export type Config = {
   inspectors: string[];
   schools: string[];
   contacts: Contact[];
+  /** ガソリン代のための区間距離（片道） */
+  distances: Distance[];
+  mileage: MileageSettings;
 };
 
 /** 緊急対応（こどもの所在が分からない、など）。開始から解決までを1件として残す。

@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { CHECKS, CONFIG, TRIPS } from './fixtures';
 import { REPORT, reportFilename, reportSheets, type ReportKind } from './sheets';
 import { buildInsuranceReport } from './reports';
+import { xlsxParts } from '../export/xlsx';
 
 const src = { trips: TRIPS, checks: CHECKS, config: CONFIG, ym: '2026-09' };
-const KINDS: ReportKind[] = ['insurance', 'alcohol', 'trips', 'review'];
+const KINDS: ReportKind[] = ['insurance', 'alcohol', 'trips', 'mileage', 'review'];
 
 describe('帳票の表', () => {
   it('どの帳票も、行の列数が見出しと一致する', () => {
@@ -88,5 +89,42 @@ describe('児童の氏名', () => {
     const i = head.indexOf('児童'), j = head.indexOf('経由');
     expect(String(rest[0]![i])).toBe('山田そら、田中りおん');
     expect(String(rest[0]![j])).toContain('そら・りおん');
+  });
+});
+
+describe('送迎ガソリン代算出表', () => {
+  // fixtures の運転者のうち2人を「支払う運転者」にする（どちらも9月に運行がある）
+  const payTo = [...new Set(TRIPS.filter(t => t.status === 'done').map(t => t.driver))].slice(0, 2);
+  const msrc = { ...src, config: { ...CONFIG, mileage: { ...CONFIG.mileage, drivers: payTo } } };
+  const sheets = reportSheets('mileage', msrc);
+
+  it('最初に全員の支払額一覧、続いて1人1枚', () => {
+    expect(sheets.map(x => x.name)).toEqual(['支払額一覧', ...payTo]);
+    expect(sheets[0]!.rows.at(-1)![0]).toBe('合計');
+    expect(sheets[1]!.title).toBe(`2026年9月　送迎ガソリン代算出表　${payTo[0]}`);
+  });
+
+  it('1人1枚には、区間集計・支払額・移動明細が並ぶ（手作業の算出表と同じ並び）', () => {
+    const one = sheets[1]!;
+    expect(one.head).toEqual(['移動区間', '区間距離（片道）', '回数', '走行距離']);
+    expect(one.rows.at(-1)![0]).toBe('合計');
+    const after = one.after!;
+    expect('text' in after[0]! && after[0].text).toMatch(/^支払単価 15円\/km　　支払額 [\d,]+円（円未満切り捨て）$/);
+    const detail = after.find(b => 'title' in b && b.title === '移動明細');
+    expect(detail && 'head' in detail && detail.head).toEqual(['日付', 'スタッフ', '出発地', '到着地', '移動区間', '回数']);
+    const last = after.at(-1)!;
+    expect('text' in last && last.text).toMatch(/^移動回数合計　\d+回$/);
+  });
+
+  it('Excel にも同じ1枚に収まる（表題・前提・区間集計・移動明細）', () => {
+    const xml = xlsxParts(sheets)['xl/worksheets/sheet2.xml']!;
+    for (const w of ['送迎ガソリン代算出表', '全拠点を指定の代表地点', '移動区間', '支払単価', '移動明細', '移動回数合計'])
+      expect(xml).toContain(w);
+  });
+
+  it('支払う運転者が選ばれていなければ、そう書いた一覧だけを出す', () => {
+    const none = reportSheets('mileage', src);
+    expect(none).toHaveLength(1);
+    expect(none[0]!.note).toContain('まだ選ばれていません');
   });
 });

@@ -4,6 +4,7 @@
  *  写している（時刻の逆転、未完了の自動転記、アルコール記録の重複など）。
  *  運転者名と車両名だけは仮の名前に置き換えてある。検証しているのは集計であって
  *  氏名ではないため、これで検証力は落ちない。 */
+import { DEFAULT_DISTANCES, DEFAULT_MILEAGE } from './mileage';
 import type { Trip, AlcoholCheck, Config } from './types';
 
 const trip = (o: Partial<Trip> & Pick<Trip, 'id' | 'date' | 'vehicle' | 'driver'>): Trip => ({
@@ -62,5 +63,7 @@ export const CONFIG: Config = {
   bases: ['読谷村文化センター', '自宅', 'その他'],
   inspectors: ['安全運転管理者'],
   contacts: [],
+  distances: DEFAULT_DISTANCES,
+  mileage: DEFAULT_MILEAGE,
   schools: ['読谷小学校', '渡慶次小学校', '喜名小学校', '古堅小学校', '古堅南小学校', 'よみたん自然学校'],
 };

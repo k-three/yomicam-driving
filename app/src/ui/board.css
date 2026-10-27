@@ -173,3 +173,6 @@ dialog.editor .fold summary{font-size:13px;font-weight:900;color:var(--muted);cu
 dialog.editor .fold summary::-webkit-details-marker{display:none}
 dialog.editor .fold summary::before{content:"▸ ";font-size:11px}
 dialog.editor .fold[open] summary::before{content:"▾ "}
+
+/* 設定：ガソリン代を支払う運転者。横に並べて折り返す */
+.paydrivers{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 6px}

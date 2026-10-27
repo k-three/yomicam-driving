@@ -4,6 +4,7 @@
 import type { AlcoholCheck, Config, Incident, Rider, Stop, Trip } from '../domain/types';
 import { InputError, type AlcoholPatch, type IncidentInput, type Snapshot, type Store, type TripPatch } from './store';
 import { hhmm, today } from './clock';
+import { DEFAULT_DISTANCES, DEFAULT_MILEAGE } from '../domain/mileage';
 
 /** マスタが未登録のときの初期値。
  *
@@ -22,6 +23,8 @@ export const SEED_CONFIG: Config = {
   schools: ['読谷小学校', '渡慶次小学校', '喜名小学校', '古堅小学校', '古堅南小学校', 'よみたん自然学校'],
   // 緊急連絡先もここには置かない。管理画面の「設定」から登録する
   contacts: [],
+  distances: DEFAULT_DISTANCES,
+  mileage: DEFAULT_MILEAGE,
 };
 
 /** 'YYYY-MM-DD' の前日。月をまたいでも正しく戻る（サンプルの前日ぶんに使う） */

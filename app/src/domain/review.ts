@@ -4,6 +4,7 @@
 import type { Trip, AlcoholCheck, Config, Finding, FixTarget, Day } from './types';
 import { elapsed, hm, isAfter, normResult, toMin } from './time';
 import { totalCount } from './reports';
+import { buildMileageReport } from './mileage';
 
 export const THRESHOLD = {
   minTripMin: 5,     // これ未満は誤タップの疑い
@@ -144,6 +145,16 @@ export function buildReview(
   const regnoOf = new Map(config.vehicles.map(v => [v.name, v.regno]));
   for (const v of new Set(target.map(t => t.vehicle))) {
     if (!regnoOf.get(v)) add('要確認', '', '', v, '自動車登録番号が未入力', '設定でナンバーを入力。空欄だと輸送記録に車両名が出ます');
+  }
+
+  // ガソリン代：距離が未登録の区間を走った。登録するまで支払額に入らない
+  for (const p of buildMileageReport(trips, config, ym).people) {
+    const bySeg = new Map<string, Day[]>();
+    for (const l of p.missing) bySeg.set(l.seg, [...(bySeg.get(l.seg) ?? []), l.date]);
+    for (const [seg, days] of bySeg)
+      add('要確認', '', days[0]!, p.driver,
+        `ガソリン代の区間距離が未登録：${seg}（${days.length}回）`,
+        '設定の「区間距離」に片道の距離を登録してください。登録するまで支払額に入りません', { kind: 'config' });
   }
 
   return out.sort((a, b) => (a.date + a.tripId < b.date + b.tripId ? -1 : 1));

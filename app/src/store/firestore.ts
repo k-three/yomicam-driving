@@ -19,6 +19,7 @@ import {
 } from './store';
 import { hhmm, today } from './clock';
 import { SEED_CONFIG } from './memory';
+import { DEFAULT_DISTANCES, DEFAULT_MILEAGE } from '../domain/mileage';
 import { fbDb } from './firebase';
 
 /** 日付の切り替わりを見に行く間隔 */
@@ -113,8 +114,20 @@ function toConfig(d: Doc | null): Config {
     Array.isArray(v) && v.length ? v.map(String) : fb;
   const vehicles = Array.isArray(d.vehicles) && d.vehicles.length
     ? (d.vehicles as Doc[]).map(v => ({
-        name: String(v.name ?? ''), regno: String(v.regno ?? ''), active: v.active !== false }))
+        name: String(v.name ?? ''), regno: String(v.regno ?? ''), active: v.active !== false,
+        company: v.company === true }))
     : SEED_CONFIG.vehicles;
+  // ガソリン代：距離が未登録なら、これまでの算出表の距離を初期値にする
+  const distances = Array.isArray(d.distances) && d.distances.length
+    ? (d.distances as Doc[]).map(x => ({ a: String(x.a ?? ''), b: String(x.b ?? ''), km: Number(x.km ?? 0) }))
+        .filter(x => x.a && x.b && x.km > 0)
+    : DEFAULT_DISTANCES;
+  const m = (d.mileage ?? {}) as Doc;
+  const mileage = {
+    rate: Number(m.rate) > 0 ? Number(m.rate) : DEFAULT_MILEAGE.rate,
+    rounding: m.rounding === 'round' ? 'round' as const : 'floor' as const,
+    drivers: Array.isArray(m.drivers) ? m.drivers.map(String) : [],
+  };
   const children = Array.isArray(d.children)
     ? (d.children as Doc[]).map(c => ({
         name: String(c.name ?? ''), alias: String(c.alias ?? c.name ?? ''),
@@ -126,7 +139,7 @@ function toConfig(d: Doc | null): Config {
     : [];
   return {
     drivers: list(d.drivers, SEED_CONFIG.drivers),
-    vehicles, children, contacts,
+    vehicles, children, contacts, distances, mileage,
     bases: list(d.bases, SEED_CONFIG.bases),
     inspectors: list(d.inspectors, SEED_CONFIG.inspectors),
     schools: list(d.schools, SEED_CONFIG.schools),

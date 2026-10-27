@@ -125,7 +125,7 @@ test('マスタ未登録なら設定を促し、登録すると消える', async
 
   await page.getByRole('button', { name: '設定を開く' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('運転者').fill('山田太郎\n鈴木花子');
+  await dialog.locator('textarea[name=drivers]').fill('山田太郎\n鈴木花子');
   await dialog.getByRole('button', { name: '保存する' }).click();
 
   await expect(page.getByTestId('setup-notice')).toBeHidden();
@@ -345,4 +345,62 @@ test('緊急連絡先を設定から登録できる（名前と番号の両方�
   // 保存した連絡先が、緊急の電話先として出る（空白は取り除かれる）
   await page.getByTestId('sos').click();
   await expect(page.getByRole('dialog').getByTestId('call')).toHaveAttribute('href', 'tel:09000000009');
+});
+
+test('送迎ガソリン代算出表：設定で支払う運転者を選ぶと、1人1枚で出る', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => { (window as any).__printed = true; }; });
+  await page.goto('admin.html?mock=1');
+
+  // 設定：単価と区間距離は、これまでの算出表の値が最初から入っている
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[name=m-rate]')).toHaveValue('15');
+  await expect(dialog.locator('tr[data-dist]')).toHaveCount(6);
+  await dialog.locator('.paydrivers').getByLabel('運転者J').check();
+  await page.screenshot({ path: 'tests/shot-mileage-config.png', fullPage: true });
+  await dialog.getByRole('button', { name: '保存する' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: '月次帳票' }).click();
+  const card = page.locator('.rep', { hasText: '送迎ガソリン代算出表' });
+  await card.getByRole('button', { name: '印刷 / PDF' }).click();
+  expect(await page.evaluate(() => (window as any).__printed)).toBe(true);
+
+  // 支払額一覧 ＋ 運転者J の1枚
+  const sheets = page.locator('#printable .sheet');
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.nth(0)).toContainText('支払額一覧');
+  await expect(sheets.nth(0)).toContainText('運転者J');
+  const j = sheets.nth(1);
+  await expect(j).toContainText('送迎ガソリン代算出表　運転者J');
+  // サンプルの運行：拠点 → 渡慶次小学校 → 拠点（3.4km × 2）
+  await expect(j).toContainText('拠点→渡慶次小学校');
+  await expect(j).toContainText('渡慶次小学校→拠点');
+  await expect(j).toContainText('支払単価 15円/km');
+  await expect(j).toContainText('移動明細');
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: 'tests/out-mileage.pdf', printBackground: true });
+  await page.setViewportSize({ width: 794, height: 1123 });   // A4 縦の幅で見え方を撮る
+  await page.screenshot({ path: 'tests/shot-mileage-print.png', fullPage: true });
+  await page.emulateMedia({ media: 'screen' });
+
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    card.getByRole('button', { name: 'Excel' }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toMatch(/^yomicam_mileage_\d{6}\.xlsx$/);
+  await dl.saveAs('tests/out-mileage.xlsx');
+});
+
+test('ガソリン代の区間距離：同じ区間を2回は登録できない', async ({ page }) => {
+  await page.goto('admin.html?mock=1');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '＋ 区間を追加' }).click();
+  const row = dialog.locator('tr[data-dist]').last();
+  await row.locator('select').nth(0).selectOption('渡慶次小学校');
+  await row.locator('select').nth(1).selectOption('拠点');
+  await row.locator('input').fill('3.5');
+  await dialog.getByRole('button', { name: '保存する' }).click();
+  await expect(dialog.locator('[data-err]')).toContainText('2回登録されています');
 });
