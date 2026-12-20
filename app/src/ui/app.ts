@@ -6,7 +6,7 @@
 import type { AlcoholCheck, Child, Config, Trip } from '../domain/types';
 import { InputError, type Snapshot, type Store } from '../store/store';
 import { normResult, normSchool } from '../domain/time';
-import { totalCount } from '../domain/reports';
+import { aboard, isOuting, riderAliases, totalCount } from '../domain/reports';
 import { toast } from './toast';
 import { openAlcoholQuick, openTripEditor } from './edit';
 import { buildBoard } from '../domain/status';
@@ -38,6 +38,10 @@ export class App {
   /** 学校で選んだ児童（正式な氏名）。画面を離れるとき捨てる */
   private picked = new Set<string>();
   private noRider = false;
+  /** 「こどもとおでかけ」で、乗せる児童を選んでいるところ */
+  private outingStart = false;
+  /** おでかけ先で、来たときの児童を選んだ状態にしたか（同じ行き先で何度も選び直さないため） */
+  private pickedFor = '';
   private returning = false;
   private view: View = 'record';
   private busy = false;
@@ -94,9 +98,23 @@ export class App {
     if (this.picking) return this.renderPicker(this.picking);
 
     const t = this.myTrip();
+    // おでかけ先に着いたら、帰りに乗せる児童として「来たときの児童」を選んでおく
+    if (t && isOuting(t) && this.openStop(t)) {
+      const key = `${t.id}:${t.stops.length}`;
+      if (this.pickedFor !== key) {
+        const before = aboard(t, t.stops.length - 2);
+        this.picked = new Set(before.riders.map(r => r.name));
+        this.selCount = before.riders.length ? null : before.count || null;
+        this.noRider = false;
+        this.pickedFor = key;
+      }
+    }
     const body = !this.driver || !this.vehicle ? this.viewSetup()
       : this.returning && t ? this.viewReturn(t)
-      : t ? (this.openStop(t) ? this.viewAtSchool(t) : this.viewEnroute(t))
+      : t ? (this.openStop(t)
+        ? (isOuting(t) ? this.viewAtPlace(t) : this.viewAtSchool(t))
+        : (isOuting(t) ? this.viewOutingEnroute(t) : this.viewEnroute(t)))
+      : this.outingStart ? this.viewOutingStart()
       : this.viewIdle();
 
     this.root.innerHTML = this.header() + body
@@ -193,10 +211,12 @@ export class App {
    *  「自分がどういう状態なのか、次に何をすればよいか分かりにくい」という声への対応で、
    *  操作そのものは変えていない（読むための文字を足しただけ）。 */
   private static STEPS = ['運転前チェック', '出発', '学校で乗車', '拠点に到着', '運転後チェック'];
+  /** 拠点からのおでかけ。3番目が「学校」ではなく「おでかけ先」になる */
+  private static OUTING_STEPS = ['運転前チェック', '出発', 'おでかけ先', '拠点に到着', '運転後チェック'];
 
   /** now は「いまやる段階」の番号（1〜5）。0 は準備中、6 は本日ぶんが終わった状態 */
-  private stepLine(now: number) {
-    return `<p class="steps">${App.STEPS.map((label, i) => {
+  private stepLine(now: number, steps = App.STEPS) {
+    return `<p class="steps">${steps.map((label, i) => {
       const n = i + 1;
       const cls = n < now ? 's done' : n === now ? 's now' : 's';
       const mark = n < now ? '✓ ' : n === now ? '▶ ' : '';
@@ -205,9 +225,9 @@ export class App {
   }
 
   /** 画面の先頭に置く案内。いまの状態と、次にやること1つだけを書く */
-  private guide(step: string, now: number, state: string, next: string, testid = 'today') {
+  private guide(step: string, now: number, state: string, next: string, testid = 'today', steps = App.STEPS) {
     return `<div class="today" data-testid="${testid}" data-step="${step}">
-      ${this.stepLine(now)}
+      ${this.stepLine(now, steps)}
       <b>${state}</b>
       <span><i class="k">次にやること</i>${next}</span></div>`;
   }
@@ -307,7 +327,8 @@ export class App {
         🗑 本日のアルコールチェックを削除する</button>
         <p class="note" style="text-align:center">運行の記録がないため、この記録簿は実態と合いません。
           実際に確認を行っていた場合は削除せず、そのまま出発してください。</p>
-        <button class="big" data-testid="depart">🚐 出発する</button>`;
+        <button class="big" data-testid="depart">🚐 出発する</button>
+        <button class="big secondary outing" data-testid="outing">🌳 こどもとおでかけ（拠点から出発）</button>`;
     } else if (step === 'before') {
       h += `<button class="big" data-testid="depart" disabled>🚐 出発する</button>
         <p class="note" style="text-align:center">先に上の「運転前」を記録してください。</p>`;
@@ -315,10 +336,12 @@ export class App {
       // 運転後のあとでも、そのまま出発してよい。戻ってきたら記録し直せばよく、
       // 記録簿には最後の運転後が載る（取り消しの手間を求めない）
       h += `<button class="big secondary" data-testid="depart">🚐 もう1度 出発する（本日 ${done + 1} 回目）</button>
+        <button class="big secondary outing" data-testid="outing">🌳 こどもとおでかけ（拠点から出発）</button>
         <p class="note" style="text-align:center">
           出発できます。戻ったあとに、運転後のチェックをもう1度記録してください。</p>`;
     } else {
-      h += `<button class="big" data-testid="depart">🚐 ${done ? `もう1度 出発する（本日 ${done + 1} 回目）` : '出発する'}</button>`;
+      h += `<button class="big" data-testid="depart">🚐 ${done ? `もう1度 出発する（本日 ${done + 1} 回目）` : '出発する'}</button>
+        <button class="big secondary outing" data-testid="outing">🌳 こどもとおでかけ（拠点から出発）</button>`;
       if (done) h += `<button class="big secondary" data-testid="alc-record-運転後-main"
         data-quick="運転後">🏁 本日の運転を終える${postStale ? '（記録し直す）' : ''}</button>
         <p class="note" style="text-align:center">運転後のアルコールチェックを記録します</p>`;
@@ -327,7 +350,9 @@ export class App {
     // 本日の運行。自分が運転したものは、その場で直せる（前日以前は管理者が直す）
     const all = this.snap!.trips.filter(t => t.status === 'done');
     if (all.length) h += `<div class="card"><h2>本日の運行（全車両）</h2>${all.map(t => {
-      const via = t.stops.map(x => {
+      const via = isOuting(t)
+        ? `🌳 おでかけ：${t.stops.map(x => x.school).join(' → ') || '立ち寄りなし'}　${riderAliases(t) || `${totalCount(t)}人`}`
+        : t.stops.map(x => {
         if (!x.count) return `${x.school} 乗車なし`;
         // 児童を登録していれば呼び名、していなければ人数
         return `${x.school} ${x.riders?.length ? x.riders.map(r => r.alias).join('・') : `${x.count}人`}`;
@@ -365,6 +390,80 @@ export class App {
     h += `<button class="link" data-testid="undo">↩ 直前の記録を取り消す</button>
       <button class="link danger" data-testid="reset">⟳ この運行をリセット（最初からやり直す）</button>`;
     return h;
+  }
+
+  // ---------------------------------------------------------- おでかけ
+
+  private activeKids(): Child[] { return this.config.children.filter(c => c.active); }
+
+  /** 児童を名前で選ぶか、未登録なら人数で選ぶ。送迎とおでかけで同じ見た目にする */
+  private kidPicker(title: string, kids: Child[], withZero: boolean) {
+    if (kids.length)
+      return `<h2>${title}</h2><div class="kids">${kids.map(c => `<button class="kid${this.picked.has(c.name) ? ' on' : ''}"
+        data-kid="${esc(c.name)}"><b>${esc(c.alias)}</b><small>${esc(c.grade)}</small></button>`).join('')}</div>`;
+    let h = `<h2>${title.replace('児童', '人数')}</h2><div class="counts">`;
+    for (let i = 1; i <= 8; i++) h += `<button data-count="${i}"${this.selCount === i ? ' class="on"' : ''}>${i}</button>`;
+    if (withZero) h += `<button class="zero${this.selCount === 0 ? ' on' : ''}" data-count="0">乗車なし（0人）</button>`;
+    return h + '</div>';
+  }
+
+  /** 拠点を出る前に、乗せる児童を選ぶ */
+  private viewOutingStart() {
+    const kids = this.activeKids();
+    const n = kids.length ? this.picked.size : (this.selCount ?? 0);
+    return this.guide('outing', 2, '🌳 こどもとおでかけ（拠点から出発）',
+      kids.length ? '乗せる児童をタップして選び、「乗せて出発」をタップ' : '乗せる人数をタップして、「乗せて出発」をタップ',
+      'today', App.OUTING_STEPS)
+      + `<div class="card">${this.kidPicker('乗せる児童をタップ', kids, false)}
+        <button class="big" data-testid="outing-depart"${n ? '' : ' disabled'}>${
+          n ? `🌳 ${n}人 乗せて出発（おでかけ）` : '乗せる児童を選んでください'}</button>
+        <p class="note">行き先は、着いたときに選びます。</p></div>
+      <button class="link" data-testid="outing-cancel">やめる（出発しない）</button>`;
+  }
+
+  /** おでかけで移動中。行き先を選ぶか、拠点に戻る */
+  private viewOutingEnroute(t: Trip) {
+    const last = t.stops[t.stops.length - 1];
+    const on = aboard(t, t.stops.length - 1);
+    const who = on.riders.length ? `（${esc(on.riders.map(r => r.alias).join('・'))}）` : '';
+    const ride = on.count ? `乗車 ${on.count}人${who}` : '乗車なし';
+    const visited = new Map(t.stops.filter(s => s.departAt).map(s => [s.school, `${s.arriveAt}→${s.departAt}`]));
+    let h = last
+      ? this.guide('toBase', 4,
+          `🌳 おでかけ中　${ride}　${esc(last.school)} を ${esc(last.departAt)} に出発`,
+          '拠点に着いたら「🏠 拠点に到着した」をタップ。ほかの行き先に寄るときは、下の行き先をタップ',
+          'enroute', App.OUTING_STEPS)
+      : this.guide('toPlace', 3,
+          `🌳 おでかけ中　${ride}　${esc(t.base)} を ${esc(t.departAt)} に出発`,
+          '行き先に着いたら、下の行き先をタップしてください', 'enroute', App.OUTING_STEPS);
+    if (last) h += `<button class="big" data-testid="return">🏠 拠点に到着した</button>`;
+    h += `<p class="note" style="font-weight:700;color:var(--ink)">行き先に着いたらタップ</p>`
+      + this.config.places.map(p => `<button class="school" data-school="${esc(p)}">${esc(p)}${
+          visited.has(p) ? `<span class="done">✓ ${esc(visited.get(p))}</span>` : ''}</button>`).join('')
+      + `<button class="school other" data-testid="other-place">✏️ ほかの場所（名前を入れる）</button>`;
+    if (!last) h += `<button class="big secondary" data-testid="return">🏠 どこにも寄らずに拠点に戻った</button>`;
+    return h + `<button class="link" data-testid="undo">↩ 直前の記録を取り消す</button>
+      <button class="link danger" data-testid="reset">⟳ この運行をリセット（最初からやり直す）</button>`;
+  }
+
+  /** おでかけ先にいる。児童は降りている。帰るときに乗せる児童を確かめて出発する */
+  private viewAtPlace(t: Trip) {
+    const stop = this.openStop(t)!;
+    const kids = this.activeKids();
+    const n = kids.length ? this.picked.size : (this.selCount ?? 0);
+    const ready = kids.length ? n > 0 || this.noRider : this.selCount !== null;
+    return this.guide('atPlace', 3,
+      `📍 ${esc(stop.school)} に ${esc(stop.arriveAt)} 到着（滞在中）`,
+      '出発するときに、乗せる児童を確かめて「乗せて出発」をタップ（来たときの児童が選ばれています）',
+      'at-school', App.OUTING_STEPS)
+      + `<div class="card">${this.kidPicker('出発するときに乗せる児童', kids, true)}
+        <button class="big" data-testid="board"${ready ? '' : ' disabled'}>${
+          n ? `🚐 ${n}人 乗せて出発` : this.noRider || this.selCount === 0 ? '児童を乗せずに出発' : '乗せる児童を選んでください'}</button>
+        ${kids.length ? `<button class="big secondary${this.noRider ? ' on' : ''}" data-testid="no-rider">${
+          this.noRider ? '✓ 児童を乗せずに出発（選び直す）' : '児童を乗せずに出発する'}</button>` : ''}
+        <p class="note">滞在中は児童が降りているので、輸送記録では「待機（おでかけ先で滞在）」になります。</p></div>
+      <button class="link" data-testid="undo">↩ 到着を取り消す（行き先を間違えた）</button>
+      <button class="link danger" data-testid="reset">⟳ この運行をリセット（最初からやり直す）</button>`;
   }
 
   /** その学校で乗る児童。学校名の表記ゆれ（渡慶次小／渡慶次小学校）を吸収する */
@@ -471,6 +570,28 @@ export class App {
       }, 'アルコールチェックを削除しました');
     });
 
+    q('[data-testid=outing]')?.addEventListener('click', () => {
+      this.outingStart = true; this.picked.clear(); this.selCount = null; this.render();
+    });
+    q('[data-testid=outing-cancel]')?.addEventListener('click', () => {
+      this.outingStart = false; this.picked.clear(); this.selCount = null; this.render();
+    });
+    q('[data-testid=outing-depart]')?.addEventListener('click', () => {
+      const kids = this.activeKids();
+      const riders = kids.filter(c => this.picked.has(c.name)).map(c => ({ name: c.name, alias: c.alias }));
+      const count = kids.length ? riders.length : (this.selCount ?? 0);
+      if (!count) return;
+      const base = localStorage.getItem(BASE_KEY) ?? this.config.bases[0] ?? '拠点';
+      this.outingStart = false; this.picked.clear(); this.selCount = null;
+      this.run(() => this.store.startTrip({ vehicle: this.vehicle, driver: this.driver, base, outing: { riders, count } }),
+        'おでかけの出発を記録');
+    });
+    q('[data-testid=other-place]')?.addEventListener('click', () => {
+      const tr = this.myTrip();
+      const name = (prompt('行き先の名前を入れてください（例：〇〇公園）。よく行く場所は管理画面の「設定」に足すと、次から選べます。') ?? '').trim();
+      if (tr && name) this.run(() => this.store.arriveSchool(tr.id, name), `${name} 到着を記録`);
+    });
+
     q('[data-testid=depart]')?.addEventListener('click', () => {
       const base = localStorage.getItem(BASE_KEY) ?? this.config.bases[0] ?? '拠点';
       this.run(() => this.store.startTrip({ vehicle: this.vehicle, driver: this.driver, base }), '出発を記録');
@@ -497,7 +618,8 @@ export class App {
     q('[data-testid=board]')?.addEventListener('click', () => {
       if (!t) return;
       const open = this.openStop(t);
-      const kids = open ? this.childrenAt(open.school) : [];
+      // おでかけ先では、乗せる候補は全員（行き先に「その場所の児童」は無い）
+      const kids = !open ? [] : isOuting(t) ? this.activeKids() : this.childrenAt(open.school);
       if (kids.length) {
         if (!this.picked.size && !this.noRider) return;
         const riders = kids.filter(c => this.picked.has(c.name)).map(c => ({ name: c.name, alias: c.alias }));
@@ -544,7 +666,7 @@ export class App {
 
     q('[data-testid=undo]')?.addEventListener('click', () => {
       if (t) {
-        this.selCount = null; this.picked.clear(); this.noRider = false;
+        this.selCount = null; this.picked.clear(); this.noRider = false; this.pickedFor = '';
         this.run(() => this.store.undoLast(t.id), '取り消しました');
       }
     });

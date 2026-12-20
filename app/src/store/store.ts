@@ -17,10 +17,15 @@ export type Snapshot = {
 
 export type IncidentInput = Pick<Incident, 'kind' | 'via' | 'driver' | 'vehicle' | 'place' | 'riders' | 'note'>;
 
+export type StartInput = {
+  vehicle: string; driver: string; base: string;
+  outing?: { riders: Rider[]; count: number };
+};
+
 /** 管理者が直せる項目。運転手アプリからは触らない */
 export type TripPatch = Partial<Pick<Trip,
   'vehicle' | 'driver' | 'base' | 'departAt' | 'dest' | 'returnAt' |
-  'stops' | 'mokushi' | 'handover' | 'note' | 'status'>>;
+  'stops' | 'mokushi' | 'handover' | 'note' | 'status' | 'startCount' | 'startRiders'>>;
 
 export type AlcoholPatch = Partial<Omit<AlcoholCheck, 'id'>>;
 
@@ -29,7 +34,8 @@ export interface Store {
   subscribe(fn: (s: Snapshot) => void): () => void;
 
   // --- 運転手の操作 ---
-  startTrip(input: { vehicle: string; driver: string; base: string }): Promise<void>;
+  /** outing を渡すと拠点からのおでかけ。乗せた児童（氏名を登録していなければ人数）を一緒に記録する */
+  startTrip(input: StartInput): Promise<void>;
   arriveSchool(tripId: string, school: string): Promise<void>;
   /** 乗せた児童。氏名を登録していない間は空配列で、人数だけを渡す */
   departSchool(tripId: string, riders: Rider[], count?: number): Promise<void>;

@@ -3,6 +3,7 @@
  *  そろえてあるので、画面で見た動きと提出する帳票がずれない。 */
 import type { Rider, Trip } from './types';
 import { toMin } from './time';
+import { aboard, isOuting } from './reports';
 
 export type SpanKind = 'ferry' | 'wait' | 'onboard';
 
@@ -31,12 +32,14 @@ const riding = (riders: Rider[], n: number) =>
 export function tripSpans(t: Trip, nowHm: string): Span[] {
   const spans: Span[] = [];
   const running = t.status === 'running';
-  let place = t.base, at = t.departAt, onboard = 0;
-  let riders: Rider[] = [];
+  const outing = isOuting(t);
+  let place = t.base, at = t.departAt;
 
-  for (const s of t.stops) {
-    const kind: SpanKind = onboard > 0 ? 'onboard' : 'ferry';
-    const who = riding(riders, onboard);
+  for (let i = 0; i < t.stops.length; i++) {
+    const s = t.stops[i]!;
+    const on = aboard(t, i - 1);
+    const kind: SpanKind = on.count > 0 ? 'onboard' : 'ferry';
+    const who = riding(on.riders, on.count);
     spans.push({ kind, from: at, to: s.arriveAt, label: s.school, live: false,
       detail: `${at}→${s.arriveAt}　${place} → ${s.school}${who ? `（${who}）` : '（空車）'}` });
 
@@ -44,17 +47,17 @@ export function tripSpans(t: Trip, nowHm: string): Span[] {
     const end = open ? (running ? nowHm : s.arriveAt) : s.departAt;
     if (end !== s.arriveAt)
       spans.push({ kind: 'wait', from: s.arriveAt, to: end, label: s.school, live: open,
-        detail: `${s.arriveAt}→${open ? '（滞在中）' : s.departAt}　${s.school}で待機` });
-    if (open) return spans;   // 学校に滞在中。ここから先はまだ起きていない
+        detail: `${s.arriveAt}→${open ? '（滞在中）' : s.departAt}　${s.school}で${outing ? '滞在（児童は降車）' : '待機'}` });
+    if (open) return spans;   // 学校・行き先に滞在中。ここから先はまだ起きていない
 
-    onboard += s.count;
-    riders = [...riders, ...(s.riders ?? [])];
     place = s.school; at = s.departAt;
   }
 
   const end = t.returnAt || (running ? nowHm : at);
+  const last = aboard(t, t.stops.length - 1);
+  const onboard = last.count;
   const kind: SpanKind = onboard > 0 ? 'onboard' : 'ferry';
-  const who = riding(riders, onboard);
+  const who = riding(last.riders, onboard);
   spans.push({ kind, from: at, to: end, label: who || t.dest || '拠点', live: !t.returnAt,
     detail: `${at}→${t.returnAt || '（移動中）'}　${place} → ${t.dest || '拠点'}${who ? `（${who}）` : '（空車）'}` });
   return spans;

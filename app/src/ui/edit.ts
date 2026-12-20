@@ -5,6 +5,7 @@
 import type { AlcoholCheck, Child, Config, Contact, Distance, Stop, Trip, Vehicle } from '../domain/types';
 import { BASE_POINT, ROUNDING_LABEL } from '../domain/mileage';
 import { normSchool } from '../domain/time';
+import { totalCount } from '../domain/reports';
 import { shrink } from './photo';
 import type { TripPatch } from '../store/store';
 
@@ -74,8 +75,10 @@ export function openTripEditor(
   // 確定した記録を消せない立場から開くとき）
   handlers: { save: (patch: TripPatch) => void; remove?: () => void },
 ) {
-  const schools = config.schools;
-  const stopRow = (s: Stop, i: number) => `<tr data-stop>
+  const outing = trip.kind === 'outing';
+  // 立ち寄り先の候補。おでかけでは行き先を先に出す
+  const schools = outing ? [...config.places, ...config.schools] : [...config.schools, ...config.places];
+  const stopRow = (s: Stop, i: number) => `<tr data-stop="${i}">
     <td><select name="s-school-${i}">${opts(withCurrent(schools, s.school), s.school)}</select></td>
     <td>${timeInput(`s-arrive-${i}`, s.arriveAt)}</td>
     <td>${timeInput(`s-depart-${i}`, s.departAt)}</td>
@@ -90,10 +93,14 @@ export function openTripEditor(
       ${row('状態', `<select name="status">
         <option value="running"${trip.status === 'running' ? ' selected' : ''}>運行中</option>
         <option value="done"${trip.status === 'done' ? ' selected' : ''}>完了</option></select>`)}
-      ${row('乗車人数の合計', `<input value="${trip.stops.reduce((a, s) => a + s.count, 0)}" disabled>`, '下の立ち寄りの合計です')}
+      ${outing
+        ? row('拠点を出たときの人数', `<input name="startCount" type="number" min="0" max="20" value="${trip.startCount ?? 0}">`,
+              trip.startRiders?.length ? `乗せた児童：${trip.startRiders.map(r => r.alias).join('・')}` : '')
+        : row('乗車人数の合計', `<input value="${totalCount(trip)}" disabled>`, '下の立ち寄りの合計です')}
     </div>
-    <p class="sub">立ち寄った学校</p>
-    <table class="stops"><thead><tr><th>学校</th><th>到着</th><th>乗車出発</th><th>人数</th><th></th></tr></thead>
+    <p class="sub">${outing ? 'おでかけ先' : '立ち寄った学校'}</p>
+    <table class="stops"><thead><tr><th>${outing ? '行き先' : '学校'}</th><th>到着</th><th>${
+      outing ? '出発' : '乗車出発'}</th><th>${outing ? '出発時の人数' : '人数'}</th><th></th></tr></thead>
       <tbody data-stops>${trip.stops.map(stopRow).join('')}</tbody></table>
     <button type="button" class="mini" data-add>＋ 立ち寄りを追加</button>
     <div class="grid2">
@@ -131,26 +138,35 @@ export function openTripEditor(
     if (returnAt && !TIME.test(returnAt)) return '拠点到着時刻を HH:MM で入れてください。';
 
     const stops: Stop[] = [];
+    const where = outing ? 'おでかけ先' : '学校';
     for (const tr of body.querySelectorAll<HTMLElement>('[data-stop]')) {
-      const i = tr.querySelector<HTMLSelectElement>('select')!.name.split('-')[2]!;
+      const i = tr.dataset.stop!;
       const arriveAt = val(tr, `s-arrive-${i}`);
       const departAtS = val(tr, `s-depart-${i}`);
-      if (!TIME.test(arriveAt)) return '学校の到着時刻を HH:MM で入れてください。';
-      if (departAtS && !TIME.test(departAtS)) return '学校の乗車出発を HH:MM で入れてください。';
-      stops.push({
-        school: val(tr, `s-school-${i}`), arriveAt, departAt: departAtS,
-        count: Math.max(0, Math.min(20, Number(val(tr, `s-count-${i}`)) || 0)),
-      });
+      if (!TIME.test(arriveAt)) return `${where}の到着時刻を HH:MM で入れてください。`;
+      if (departAtS && !TIME.test(departAtS)) return `${where}の出発時刻を HH:MM で入れてください。`;
+      const count = Math.max(0, Math.min(20, Number(val(tr, `s-count-${i}`)) || 0));
+      // 乗せた児童の氏名は、人数を変えなければそのまま残す（以前はここで消えていた）。
+      // 人数を変えたら、誰が乗ったかは分からないので人数だけにする
+      const before = Number(i) < trip.stops.length ? trip.stops[Number(i)] : undefined;
+      const riders = before?.riders?.length && before.riders.length === count ? before.riders : undefined;
+      stops.push({ school: val(tr, `s-school-${i}`), arriveAt, departAt: departAtS, count, ...(riders ? { riders } : {}) });
     }
     stops.sort((a, b) => a.arriveAt.localeCompare(b.arriveAt));
 
     const status = val(d, 'status') as Trip['status'];
     if (status === 'done' && !returnAt) return '完了にするには拠点到着時刻が必要です。';
 
+    // おでかけの出発時の人数。変えたら、誰が乗ったかは分からないので人数だけにする
+    const start = outing ? Math.max(0, Math.min(20, Number(val(d, 'startCount')) || 0)) : 0;
+    const startPatch = !outing ? {}
+      : start === (trip.startCount ?? 0) ? { startCount: start }
+      : { startCount: start, startRiders: [] };
     handlers.save({
       vehicle: val(d, 'vehicle'), driver: val(d, 'driver'), base: val(d, 'base'),
       departAt, dest: val(d, 'dest'), returnAt, status, stops,
       mokushi: checked(d, 'mokushi'), handover: checked(d, 'handover'), note: val(d, 'note'),
+      ...startPatch,
     });
     return null;
   }, handlers.remove);
@@ -218,7 +234,7 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       title="社用車はガソリン代（距離に応じた支払い）の対象にしない"></td>
     <td><button type="button" class="mini danger" data-del-veh="${i}">削除</button></td></tr>`;
   // ガソリン代の区間距離。地点は「拠点」か学校
-  const points = [BASE_POINT, ...config.schools];
+  const points = [BASE_POINT, ...config.schools, ...config.places];
   const distRow = (x: Distance, i: number) => `<tr data-dist="${i}">
     <td><select name="d-a-${i}">${opts(withCurrent(points, x.a), x.a)}</select></td>
     <td><select name="d-b-${i}">${opts(withCurrent(points, x.b), x.b)}</select></td>
@@ -243,6 +259,8 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     <div class="grid2">
       ${row('運転者', `<textarea name="drivers" rows="8">${lines(config.drivers)}</textarea>`)}
       ${row('学校', `<textarea name="schools" rows="8">${lines(config.schools)}</textarea>`)}
+      ${row('おでかけ先（拠点から）', `<textarea name="places" rows="6">${lines(config.places)}</textarea>`,
+        '座喜味城・残波岬など。運転手アプリで「おでかけ」の行き先として選べます')}
       ${row('拠点・到着場所', `<textarea name="bases" rows="4">${lines(config.bases)}</textarea>`)}
       ${row('確認者', `<textarea name="inspectors" rows="4">${lines(config.inspectors)}</textarea>`)}
     </div>
@@ -289,7 +307,7 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     <table class="stops"><thead><tr><th>地点</th><th>地点</th><th>km</th><th></th></tr></thead>
       <tbody data-dists>${config.distances.map(distRow).join('')}</tbody></table>
     <button type="button" class="mini" data-add-dist>＋ 区間を追加</button>
-    <p class="note">運転者や学校を上の欄で増やしたときは、いったん保存して開き直すと、ここの選択肢にも出ます。</p>`);
+    <p class="note">運転者・学校・おでかけ先を上の欄で増やしたときは、いったん保存して開き直すと、ここの選択肢にも出ます。</p>`);
 
   const kids = d.querySelector<HTMLElement>('[data-kids]')!;
   let k = config.children.length;
@@ -390,7 +408,7 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       distances.push({ a, b, km: Math.round(km * 10) / 10 });
     }
     const payTo = [...d.querySelectorAll<HTMLInputElement>('[name=m-driver]:checked')].map(x => x.value);
-    handlers.save({ drivers, schools, bases: list('bases'), inspectors: list('inspectors'),
+    handlers.save({ drivers, schools, places: list('places'), bases: list('bases'), inspectors: list('inspectors'),
                     vehicles, children, contacts: contactList, distances,
                     mileage: { rate, rounding: val(d, 'm-rounding') === 'round' ? 'round' : 'floor', drivers: payTo } });
     return null;

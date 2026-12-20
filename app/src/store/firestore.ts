@@ -15,11 +15,12 @@ import {
 } from 'firebase/firestore';
 import type { AlcoholCheck, Config, Incident, Rider, Stop, Trip } from '../domain/types';
 import {
-  InputError, monthRange, type AlcoholPatch, type IncidentInput, type Snapshot, type Store, type TripPatch,
+  InputError, monthRange, type AlcoholPatch, type IncidentInput, type Snapshot, type StartInput, type Store,
+  type TripPatch,
 } from './store';
 import { hhmm, today } from './clock';
 import { SEED_CONFIG } from './memory';
-import { DEFAULT_DISTANCES, DEFAULT_MILEAGE } from '../domain/mileage';
+import { DEFAULT_DISTANCES, DEFAULT_MILEAGE, DEFAULT_PLACES } from '../domain/mileage';
 import { fbDb } from './firebase';
 
 /** 日付の切り替わりを見に行く間隔 */
@@ -62,6 +63,13 @@ function toTrip(id: string, d: Doc): Trip {
     handover: d.handover === true || d.codomon === true,
     note: String(d.note ?? ''),
     status: d.status === 'done' ? 'done' : 'running',
+    ...(d.kind === 'outing' ? {
+      kind: 'outing' as const,
+      startCount: Number(d.startCount ?? 0),
+      startRiders: Array.isArray(d.startRiders)
+        ? (d.startRiders as Doc[]).map(r => ({ name: String(r.name ?? ''), alias: String(r.alias ?? r.name ?? '') }))
+        : [],
+    } : {}),
   };
 }
 
@@ -143,6 +151,7 @@ function toConfig(d: Doc | null): Config {
     bases: list(d.bases, SEED_CONFIG.bases),
     inspectors: list(d.inspectors, SEED_CONFIG.inspectors),
     schools: list(d.schools, SEED_CONFIG.schools),
+    places: list(d.places, DEFAULT_PLACES),
   };
 }
 
@@ -262,7 +271,7 @@ export class FirestoreStore implements Store {
     return last && !last.departAt ? last : undefined;
   }
 
-  async startTrip({ vehicle, driver, base }: { vehicle: string; driver: string; base: string }) {
+  async startTrip({ vehicle, driver, base, outing }: StartInput) {
     const d = this.day;
     if (this.trips.some(t => t.vehicle === vehicle && t.status === 'running'))
       throw new InputError(`${vehicle} はすでに運行中です。`);
@@ -274,6 +283,8 @@ export class FirestoreStore implements Store {
       date: d, ymd: ymdOf(d), vehicle, driver, base, departAt: at,
       dest: '読谷村文化センター', returnAt: '', stops: [],
       mokushi: false, handover: false, note: '', status: 'running', createdBy: this.uid,
+      // Firestore は undefined を書けないので、おでかけのときだけ項目を足す
+      ...(outing ? { kind: 'outing', startRiders: outing.riders, startCount: outing.riders.length || outing.count } : {}),
     }));
   }
 

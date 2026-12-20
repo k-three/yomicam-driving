@@ -521,3 +521,76 @@ test('🚨 種別を選ぶ：ケガなら 119、事故なら 110 もすぐかけ
   await banner.getByRole('button', { name: '対応・解決' }).click();
   await expect(page.getByRole('dialog').getByTestId('dial-119')).toBeVisible();
 });
+
+test('🌳 拠点からのおでかけ：乗せて出発 → 行き先で滞在 → 乗せて戻る → 終了', async ({ page }) => {
+  await unlock(page);
+  await page.evaluate(() => (window as unknown as { seedKids: () => void }).seedKids());
+  await page.getByTestId('alc-record-運転前').click();
+
+  // 出発ボタンの下に「おでかけ」
+  await page.getByTestId('outing').click();
+  await expect(page.getByTestId('today')).toContainText('こどもとおでかけ');
+  await expect(page.locator('.today .s.now')).toHaveText(/2\. 出発/);
+  await expect(page.getByTestId('outing-depart')).toBeDisabled();
+  await page.getByRole('button', { name: /そら/ }).click();
+  await page.getByRole('button', { name: /まいら/ }).click();
+  await page.getByTestId('outing-depart').click();
+
+  // 移動中：行き先（座喜味城など）を選ぶ
+  await expect(page.getByTestId('enroute')).toContainText('おでかけ中　乗車 2人（そら・まいら）');
+  await expect(page.locator('.today .s.now')).toHaveText(/3\. おでかけ先/);
+  for (const p of ['座喜味城', '残波岬', 'セーラの森公園', 'サンエー大湾シティ', '宇座海岸'])
+    await expect(page.getByRole('button', { name: p })).toBeVisible();
+  await page.getByRole('button', { name: '座喜味城' }).click();
+
+  // 滞在中：帰りに乗せる児童は、来たときの児童が選ばれている
+  await expect(page.getByTestId('at-school')).toContainText('座喜味城');
+  await expect(page.getByTestId('at-school')).toContainText('滞在中');
+  await expect(page.locator('.kid.on')).toHaveCount(2);
+  await page.screenshot({ path: 'tests/shot-outing-place.png', fullPage: true });
+  await page.getByTestId('board').click();
+  await expect(page.getByTestId('enroute')).toContainText('座喜味城 を');
+  await expect(page.locator('.today .s.now')).toHaveText(/4\. 拠点に到着/);
+
+  await page.getByTestId('return').click();
+  await page.getByTestId('finish').click();
+  await expect(page.getByTestId('today')).toContainText('本日 1回 運行しました');
+  // 本日の運行に「おでかけ」と分かる形で出る
+  await expect(page.locator('.log').first()).toContainText('おでかけ：座喜味城');
+  await expect(page.locator('.log').first()).toContainText('そら・まいら');
+});
+
+test('🌳 おでかけ：一覧に無い場所は名前を入れて記録できる', async ({ page }) => {
+  await unlock(page);
+  await page.getByTestId('alc-record-運転前').click();
+  await page.getByTestId('outing').click();
+  // 児童が未登録のあいだは人数で
+  await page.getByRole('button', { name: '3', exact: true }).click();
+  await page.getByTestId('outing-depart').click();
+  page.once('dialog', d => d.accept('むら咲むら'));
+  await page.getByTestId('other-place').click();
+  await expect(page.getByTestId('at-school')).toContainText('むら咲むら');
+  // 来たときの人数が選ばれている
+  await expect(page.locator('.counts button.on')).toHaveText('3');
+});
+
+test('運行を修正して保存しても、乗せた児童の名前が消えない', async ({ page }) => {
+  await unlock(page);
+  await page.evaluate(() => (window as unknown as { seedKids: () => void }).seedKids());
+  await page.getByTestId('alc-record-運転前').click();
+  await page.getByTestId('depart').click();
+  await page.getByRole('button', { name: /渡慶次小学校/ }).click();
+  await page.getByRole('button', { name: /そら/ }).click();
+  await page.getByTestId('board').click();
+  await page.getByTestId('return').click();
+  await page.getByTestId('finish').click();
+  await expect(page.locator('.log').first()).toContainText('そら');
+
+  // 時刻だけ直して保存（以前はここで名前が消え、人数だけになっていた）
+  await page.locator('.log').first().getByRole('button', { name: '修正' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('[name=note]').fill('時刻の確認');
+  await dialog.getByRole('button', { name: '保存する' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.log').first()).toContainText('そら');
+});

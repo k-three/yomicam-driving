@@ -17,6 +17,10 @@ export type Rider = {
   alias: string;
 };
 
+/** 立ち寄り。送迎では学校、おでかけでは行き先（座喜味城など）。
+ *  riders / count の意味は運行の種類で変わる：
+ *    送迎   … その学校で「新たに乗せた」児童（乗っている児童は増えていくだけ）
+ *    おでかけ … その行き先を出るときに「乗っている」児童（行き先では全員が降りる） */
 export type Stop = {
   school: string;
   arriveAt: Time;
@@ -39,6 +43,12 @@ export type Trip = {
   handover: boolean;
   note: string;
   status: 'running' | 'done';
+  /** 運行の種類。無ければ学校からの送迎（学校で乗せて拠点へ戻る）。
+   *  'outing' は拠点からのおでかけ（拠点で乗せて行き先へ行き、降りて過ごし、また乗せて戻る） */
+  kind?: 'outing';
+  /** おでかけで、拠点を出たときに乗っていた児童と人数。送迎では使わない */
+  startRiders?: Rider[];
+  startCount?: number;
 };
 
 export type AlcoholKind = '運転前' | '運転後';
@@ -104,6 +114,8 @@ export type Config = {
   bases: string[];
   inspectors: string[];
   schools: string[];
+  /** 拠点からのおでかけ先（座喜味城・残波岬など）。運転手アプリで行き先として選べる */
+  places: string[];
   contacts: Contact[];
   /** ガソリン代のための区間距離（片道） */
   distances: Distance[];

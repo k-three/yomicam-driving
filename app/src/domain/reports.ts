@@ -20,7 +20,39 @@ const inMonth = (d: Day, ym: string) => d.slice(0, 7) === ym;
  *  氏名を登録する前の記録は人数しか持っていないので、その場合だけ「児童N名」に落とす。 */
 const passengers = (riders: Rider[], n: number) =>
   riders.length ? riders.map(r => r.name).join('、') : n > 0 ? `児童${n}名` : '待機';
-export const totalCount = (t: Trip) => t.stops.reduce((s, x) => s + x.count, 0);
+export const isOuting = (t: Trip) => t.kind === 'outing';
+
+/** 地点 i を出たときに乗っている児童と人数。i = -1 は拠点を出たとき。
+ *  送迎は学校ごとに乗せた児童が積み重なる。おでかけは地点ごとに乗っている児童を記録する */
+export function aboard(t: Trip, i: number): { riders: Rider[]; count: number } {
+  if (isOuting(t)) {
+    if (i < 0) return { riders: t.startRiders ?? [], count: t.startCount ?? 0 };
+    const s = t.stops[i]!;
+    return { riders: s.riders ?? [], count: s.count };
+  }
+  let riders: Rider[] = [], count = 0;
+  for (let k = 0; k <= i && k < t.stops.length; k++) {
+    count += t.stops[k]!.count;
+    riders = [...riders, ...(t.stops[k]!.riders ?? [])];
+  }
+  return { riders, count };
+}
+
+/** この運行で乗った児童（同じ子は1回だけ） */
+function allRiders(t: Trip): Rider[] {
+  const list = isOuting(t)
+    ? [...(t.startRiders ?? []), ...t.stops.flatMap(s => s.riders ?? [])]
+    : t.stops.flatMap(s => s.riders ?? []);
+  const seen = new Set<string>();
+  return list.filter(r => !seen.has(r.name) && seen.add(r.name));
+}
+
+/** 乗車人数。送迎は学校ごとの人数の合計、おでかけは乗った児童の人数（名前が無ければ最大の人数） */
+export const totalCount = (t: Trip) => {
+  if (!isOuting(t)) return t.stops.reduce((s, x) => s + x.count, 0);
+  const named = allRiders(t).length;
+  return named || Math.max(t.startCount ?? 0, ...t.stops.map(s => s.count));
+};
 
 export type Segment = {
   driver: string; regno: string; users: string;
@@ -50,36 +82,38 @@ export function buildInsuranceReport(trips: Trip[], config: Config, ym: string):
     const key = `${t.driver}|${t.date}`;
     dailyMin.set(key, (dailyMin.get(key) ?? 0) + elapsed(t.departAt, t.returnAt));
 
-    let place = t.base, at = t.departAt, onboard = 0;
-    let riding: Rider[] = [];
-    for (const s of t.stops) {
-      // 回送（前の地点 → 学校）
+    // おでかけは「おでかけ」と分かるようにし、行き先での滞在（児童は降りている）を待機として出す
+    const outing = isOuting(t);
+    let place = t.base, at = t.departAt;
+    t.stops.forEach((s, i) => {
+      const on = aboard(t, i - 1);
+      // 前の地点 → 学校・行き先（乗っている児童がいなければ回送）
       segments.push({
-        driver: t.driver, regno, users: passengers(riding, onboard),
+        driver: t.driver, regno, users: passengers(on.riders, on.count),
         from: place, to: s.school,
         startDay: t.date, startAt: at, endDay: t.date, endAt: s.arriveAt,
-        duration: hm(elapsed(at, s.arriveAt)), note: '',
+        duration: hm(elapsed(at, s.arriveAt)), note: outing ? 'おでかけ' : '',
       });
-      // 学校での待機（到着 → 乗車出発）
+      // 学校での待機・おでかけ先での滞在（到着 → 出発）
       if (s.departAt && s.departAt !== s.arriveAt) {
         segments.push({
           driver: t.driver, regno,
-          users: onboard > 0 ? `${passengers(riding, onboard)}／待機` : '待機',
+          users: !outing && on.count > 0 ? `${passengers(on.riders, on.count)}／待機` : '待機',
           from: s.school, to: s.school,
           startDay: t.date, startAt: s.arriveAt, endDay: t.date, endAt: s.departAt,
-          duration: hm(elapsed(s.arriveAt, s.departAt)), note: '学校で待機',
+          duration: hm(elapsed(s.arriveAt, s.departAt)),
+          note: outing ? 'おでかけ先で滞在（児童は降車）' : '学校で待機',
         });
       }
-      onboard += s.count;
-      riding = [...riding, ...(s.riders ?? [])];
       place = s.school; at = s.departAt || s.arriveAt;
-    }
+    });
     // 最終区間（最後の地点 → 到着場所）
+    const last = aboard(t, t.stops.length - 1);
     segments.push({
-      driver: t.driver, regno, users: passengers(riding, onboard),
+      driver: t.driver, regno, users: passengers(last.riders, last.count),
       from: place, to: t.dest,
       startDay: t.date, startAt: at, endDay: t.date, endAt: t.returnAt,
-      duration: hm(elapsed(at, t.returnAt)), note: '',
+      duration: hm(elapsed(at, t.returnAt)), note: outing ? 'おでかけ' : '',
     });
   }
 
@@ -135,19 +169,23 @@ export function buildTripReport(trips: Trip[], ym: string): Trip[] {
 
 /** 報告書に載せる正式な氏名。氏名を登録する前の記録は空になる */
 export function riderNames(t: Trip): string {
-  return t.stops.flatMap(s => s.riders ?? []).map(r => r.name).join('、');
+  return allRiders(t).map(r => r.name).join('、');
 }
 
 /** 画面に出す呼び名。ふだんはこちらを使う */
 export function riderAliases(t: Trip): string {
-  return t.stops.flatMap(s => s.riders ?? []).map(r => r.alias).join('・');
+  return allRiders(t).map(r => r.alias).join('・');
 }
 
+const whoOf = (riders: Rider[] | undefined, n: number) =>
+  riders?.length ? riders.map(r => r.alias).join('・') : `${n}人`;
+
 export function summarize(t: Trip): string {
+  if (isOuting(t)) {
+    const start = t.startCount ? `（${whoOf(t.startRiders, t.startCount)}）` : '';
+    return `おでかけ${start}：` + (t.stops.map(s => `${s.school} ${s.arriveAt}→${s.departAt}`).join(' ／ ') || '立ち寄りなし');
+  }
   return t.stops
-    .map(s => {
-      const who = s.riders?.length ? s.riders.map(r => r.alias).join('・') : `${s.count}人`;
-      return `${s.school} ${s.arriveAt}→${s.departAt}${s.count ? `（${who}）` : '（乗車なし）'}`;
-    })
+    .map(s => `${s.school} ${s.arriveAt}→${s.departAt}${s.count ? `（${whoOf(s.riders, s.count)}）` : '（乗車なし）'}`)
     .join(' ／ ');
 }

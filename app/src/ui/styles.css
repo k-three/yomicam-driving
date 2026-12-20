@@ -193,3 +193,7 @@ dialog.sos .sos-kind.on{background:var(--danger);border-color:var(--danger);colo
 dialog.sos .sos-hint{color:var(--danger);font-weight:700;margin:0 0 10px}
 /* 119・110 は社内の電話と見分けがつくよう、赤の輪郭にする */
 .big.call.public{background:var(--surface);color:var(--danger);border:2px solid var(--danger)}
+
+/* おでかけ。送迎の「出発する」と見分けがつくよう、緑の輪郭にする */
+.big.secondary.outing{border-color:var(--accent);color:var(--accent)}
+.school.other{color:var(--muted);font-weight:500;border-style:dashed}

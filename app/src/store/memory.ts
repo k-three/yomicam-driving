@@ -2,9 +2,9 @@
  *  Firestore 実装と同じ規則（記録できない操作は InputError）を守るので、
  *  ここで通ったフローは本番でも同じ順序で通る。 */
 import type { AlcoholCheck, Config, Incident, Rider, Stop, Trip } from '../domain/types';
-import { InputError, type AlcoholPatch, type IncidentInput, type Snapshot, type Store, type TripPatch } from './store';
+import { InputError, type AlcoholPatch, type IncidentInput, type Snapshot, type StartInput, type Store, type TripPatch } from './store';
 import { hhmm, today } from './clock';
-import { DEFAULT_DISTANCES, DEFAULT_MILEAGE } from '../domain/mileage';
+import { DEFAULT_DISTANCES, DEFAULT_MILEAGE, DEFAULT_PLACES } from '../domain/mileage';
 
 /** マスタが未登録のときの初期値。
  *
@@ -21,6 +21,7 @@ export const SEED_CONFIG: Config = {
   bases: ['読谷村文化センター', '自宅', 'その他'],
   inspectors: ['安全運転管理者'],
   schools: ['読谷小学校', '渡慶次小学校', '喜名小学校', '古堅小学校', '古堅南小学校', 'よみたん自然学校'],
+  places: DEFAULT_PLACES,
   // 緊急連絡先もここには置かない。管理画面の「設定」から登録する
   contacts: [],
   distances: DEFAULT_DISTANCES,
@@ -143,7 +144,7 @@ export class MemoryStore implements Store {
     return last && !last.departAt ? last : undefined;
   }
 
-  async startTrip({ vehicle, driver, base }: { vehicle: string; driver: string; base: string }) {
+  async startTrip({ vehicle, driver, base, outing }: StartInput) {
     const d = today();
     if (this.trips.some(t => t.vehicle === vehicle && t.status === 'running' && t.date === d))
       throw new InputError(`${vehicle} はすでに運行中です。`);
@@ -153,6 +154,8 @@ export class MemoryStore implements Store {
       id: `${d.replace(/-/g, '')}-${vehicle}-${hhmm().replace(':', '')}-${++this.seq}`,
       date: d, vehicle, driver, base, departAt: hhmm(), dest: '読谷村文化センター', returnAt: '',
       stops: [], mokushi: false, handover: false, note: '', status: 'running',
+      ...(outing ? { kind: 'outing' as const, startRiders: outing.riders,
+                     startCount: outing.riders.length || outing.count } : {}),
     });
     this.emit();
   }

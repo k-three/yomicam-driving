@@ -23,6 +23,9 @@ export const DEFAULT_DISTANCES: Distance[] = [
   { a: '渡慶次小学校', b: '古堅小学校', km: 4.8 },
 ];
 
+/** 拠点からのおでかけ先の初期値（公共の場所・店舗）。設定から増やせる */
+export const DEFAULT_PLACES = ['座喜味城', '残波岬', 'セーラの森公園', 'サンエー大湾シティ', '宇座海岸'];
+
 export const DEFAULT_MILEAGE: MileageSettings = { rate: 15, rounding: 'floor', drivers: [] };
 
 export const ROUNDING_LABEL: Record<MileageSettings['rounding'], string> = {

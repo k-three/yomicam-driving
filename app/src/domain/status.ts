@@ -3,7 +3,7 @@
  *  取り消し・リセット・修正はそのまま反映され、消えたものは残らない。 */
 import type { AlcoholCheck, Trip } from './types';
 import { elapsed, hm, isAfter, normResult, toMin } from './time';
-import { riderAliases, totalCount } from './reports';
+import { aboard, isOuting, riderAliases, totalCount } from './reports';
 
 export type RunningRow = {
   trip: Trip; elapsedMin: number; place: string; onboard: number;
@@ -41,7 +41,7 @@ export type Board = {
 
 export function buildBoard(
   trips: Trip[], checks: AlcoholCheck[], nowHm: string,
-  threshold: { stayMin: number; tripMin: number },
+  threshold: { stayMin: number; tripMin: number; outingMin?: number },
 ): Board {
   const running = trips.filter(t => t.status === 'running')
     .sort((a, b) => (a.departAt < b.departAt ? -1 : 1))
@@ -50,22 +50,29 @@ export function buildBoard(
       const open = last && !last.departAt ? last : undefined;
       const worries: string[] = [];
       let place: string;
+      const outing = isOuting(t);
       if (open) {
         const stay = elapsed(open.arriveAt, nowHm);
         place = `${open.school}（${open.arriveAt} 到着・滞在${stay}分）`;
-        if (stay > threshold.stayMin)
+        // おでかけ先では長く過ごすのがふつうなので、滞在の長さでは知らせない
+        if (!outing && stay > threshold.stayMin)
           worries.push(`学校での滞在が${stay}分。乗車の記録漏れか、何か起きている可能性`);
       } else if (last) {
         place = `${last.school} を ${last.departAt} 発（移動中）`;
       } else {
-        place = `${t.base} を ${t.departAt} 発（学校へ移動中）`;
+        place = `${t.base} を ${t.departAt} 発（${outing ? 'おでかけ先' : '学校'}へ移動中）`;
       }
       const elapsedMin = elapsed(t.departAt, nowHm);
-      if (elapsedMin > threshold.tripMin)
+      const limit = outing ? (threshold.outingMin ?? 360) : threshold.tripMin;
+      if (elapsedMin > limit)
         worries.push(`運行開始から${hm(elapsedMin)}。終了の押し忘れの可能性`);
       if (!checks.some(c => c.kind === '運転前' && c.driver === t.driver))
         worries.push('運転前アルコールチェックが未記録');
-      return { trip: t, elapsedMin, place, onboard: totalCount(t), riders: riderAliases(t), worries };
+      // いま乗っている児童。おでかけ先にいる間は全員が降りている
+      const idx = t.stops.length - (open ? 2 : 1);
+      const now = outing && open ? { riders: [], count: 0 } : aboard(t, idx);
+      const riders = outing ? now.riders.map(r => r.alias).join('・') : riderAliases(t);
+      return { trip: t, elapsedMin, place, onboard: outing ? now.count : totalCount(t), riders, worries };
     });
 
   const done = trips.filter(t => t.status === 'done')
@@ -106,9 +113,14 @@ export function buildBoard(
   };
   // 出発順に見ていくので、通し番号はそのまま「起きた順」になる
   for (const t of [...trips].sort((a, b) => a.departAt.localeCompare(b.departAt))) {
-    push(t.departAt, t.vehicle, '出発', t.base);
+    const outing = isOuting(t);
+    if (outing) {
+      const st = aboard(t, -1);
+      const who = st.riders.length ? st.riders.map(r => r.alias).join('・') : `${st.count}名`;
+      push(t.departAt, t.vehicle, st.count > 0 ? `おでかけに出発（${who}）` : 'おでかけに出発', t.base, st.count || '');
+    } else push(t.departAt, t.vehicle, '出発', t.base);
     for (const s of t.stops) {
-      push(s.arriveAt, t.vehicle, '学校に到着', s.school);
+      push(s.arriveAt, t.vehicle, outing ? 'おでかけ先に到着' : '学校に到着', s.school);
       if (s.departAt) {
         // 氏名が分かるなら名前で、分からない過去の記録は人数で
         const who = s.riders?.length

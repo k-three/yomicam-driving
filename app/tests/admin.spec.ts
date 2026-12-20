@@ -404,3 +404,21 @@ test('ガソリン代の区間距離：同じ区間を2回は登録できない'
   await dialog.getByRole('button', { name: '保存する' }).click();
   await expect(dialog.locator('[data-err]')).toContainText('2回登録されています');
 });
+
+test('設定：おでかけ先が最初から入っていて、区間距離にも選べる', async ({ page }) => {
+  await page.goto('admin.html?mock=1');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('textarea[name=places]')).toHaveValue(
+    '座喜味城\n残波岬\nセーラの森公園\nサンエー大湾シティ\n宇座海岸');
+  await dialog.getByRole('button', { name: '＋ 区間を追加' }).click();
+  const row = dialog.locator('tr[data-dist]').last();
+  await row.locator('select').nth(1).selectOption('座喜味城');
+  await row.locator('input').fill('3.7');
+  await dialog.locator('textarea[name=places]').fill('座喜味城\n残波岬\nむら咲むら');
+  await dialog.getByRole('button', { name: '保存する' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('textarea[name=places]')).toHaveValue('座喜味城\n残波岬\nむら咲むら');
+  await expect(page.getByRole('dialog').locator('tr[data-dist]').last().locator('input')).toHaveValue('3.7');
+});

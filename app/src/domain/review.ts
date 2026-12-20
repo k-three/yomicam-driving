@@ -3,12 +3,13 @@
  *  運転前チェックが出発より後、車両ナンバー未入力）もすべて含む。 */
 import type { Trip, AlcoholCheck, Config, Finding, FixTarget, Day } from './types';
 import { elapsed, hm, isAfter, normResult, toMin } from './time';
-import { totalCount } from './reports';
+import { isOuting, totalCount } from './reports';
 import { buildMileageReport } from './mileage';
 
 export const THRESHOLD = {
   minTripMin: 5,     // これ未満は誤タップの疑い
   maxTripMin: 240,   // これ超は終了の押し忘れの疑い
+  maxOutingMin: 480, // おでかけは長いので別の目安
   maxStayMin: 60,    // 学校での待機がこれ超は押し忘れの疑い
 };
 
@@ -73,13 +74,16 @@ export function buildReview(
         add('要確認', t.id, t.date, who, `到着時刻が出発時刻以前（${t.departAt} → ${t.returnAt}）`, '時刻を修正するか、削除');
       else if (mins < THRESHOLD.minTripMin)
         add('確認推奨', t.id, t.date, who, `運行時間が${mins}分と極端に短い`, '誤タップの可能性。運行していなければ削除');
-      else if (mins > THRESHOLD.maxTripMin)
+      else if (mins > (isOuting(t) ? THRESHOLD.maxOutingMin : THRESHOLD.maxTripMin))
         add('確認推奨', t.id, t.date, who, `運行時間が${hm(mins)}と極端に長い`, '終了の押し忘れの可能性。到着時刻を修正');
     }
 
+    const outing = isOuting(t);
+    const at = outing ? '' : '学校';   // 「学校到着」「到着」
     if (!incomplete) {
       if (!t.stops.length)
-        add('確認推奨', t.id, t.date, who, '立ち寄った学校の記録がない', '誤って開始・終了した可能性。不要なら削除');
+        add('確認推奨', t.id, t.date, who, outing ? 'おでかけ先の記録がない' : '立ち寄った学校の記録がない',
+            '誤って開始・終了した可能性。不要なら削除');
       else if (totalCount(t) === 0)
         add('確認推奨', t.id, t.date, who, '乗車人数が0人', '人数の入れ忘れの可能性。実績を確認');
       if (!t.mokushi)
@@ -89,13 +93,13 @@ export function buildReview(
     for (const s of t.stops) {
       if (isAfter(t.departAt, s.arriveAt))
         add('要確認', t.id, t.date, who,
-            `${s.school}の学校到着（${s.arriveAt}）が出発時刻（${t.departAt}）より前`, '時刻が前後しています。修正してください');
+            `${s.school}の${at}到着（${s.arriveAt}）が出発時刻（${t.departAt}）より前`, '時刻が前後しています。修正してください');
       if (s.departAt && t.returnAt && isAfter(s.departAt, t.returnAt))
         add('要確認', t.id, t.date, who,
             `${s.school}の乗車出発（${s.departAt}）が拠点到着（${t.returnAt}）より後`, '時刻が前後しています。修正してください');
       if (!s.departAt) {
         if (!incomplete) add('要確認', t.id, t.date, who, `${s.school}の乗車出発が空欄`, '時刻を入れるか、該当の立ち寄りを削除');
-      } else {
+      } else if (!outing) {   // おでかけ先では長く過ごすのがふつう
         const stay = elapsed(s.arriveAt, s.departAt);
         if (stay > THRESHOLD.maxStayMin)
           add('確認推奨', t.id, t.date, who, `${s.school}での待機が${hm(stay)}`, '押し忘れの可能性。時刻を確認');
