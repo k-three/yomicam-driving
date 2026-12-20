@@ -80,10 +80,13 @@ export function buildInsuranceReport(trips: Trip[], config: Config, ym: string):
   for (const t of target) {
     const regno = regnoOf.get(t.vehicle) || t.vehicle;
     const key = `${t.driver}|${t.date}`;
-    dailyMin.set(key, (dailyMin.get(key) ?? 0) + elapsed(t.departAt, t.returnAt));
-
-    // おでかけは「おでかけ」と分かるようにし、行き先での滞在（児童は降りている）を待機として出す
+    // おでかけ先での滞在は運送時間に入れない（車両は止まっていて、児童は降りている）。
+    // 運送時間は出発から帰着までから、行き先での滞在を引いたもの
     const outing = isOuting(t);
+    const stay = outing ? t.stops.reduce((m, s) => m + (s.departAt ? elapsed(s.arriveAt, s.departAt) : 0), 0) : 0;
+    dailyMin.set(key, (dailyMin.get(key) ?? 0) + Math.max(0, elapsed(t.departAt, t.returnAt) - stay));
+
+    // おでかけは「おでかけ」と分かるようにする。行き先での滞在は運送ではないので行を出さない
     let place = t.base, at = t.departAt;
     t.stops.forEach((s, i) => {
       const on = aboard(t, i - 1);
@@ -94,15 +97,14 @@ export function buildInsuranceReport(trips: Trip[], config: Config, ym: string):
         startDay: t.date, startAt: at, endDay: t.date, endAt: s.arriveAt,
         duration: hm(elapsed(at, s.arriveAt)), note: outing ? 'おでかけ' : '',
       });
-      // 学校での待機・おでかけ先での滞在（到着 → 出発）
-      if (s.departAt && s.departAt !== s.arriveAt) {
+      // 学校での待機（到着 → 乗車出発）。おでかけ先での滞在は運送時間に入れないので出さない
+      if (!outing && s.departAt && s.departAt !== s.arriveAt) {
         segments.push({
           driver: t.driver, regno,
-          users: !outing && on.count > 0 ? `${passengers(on.riders, on.count)}／待機` : '待機',
+          users: on.count > 0 ? `${passengers(on.riders, on.count)}／待機` : '待機',
           from: s.school, to: s.school,
           startDay: t.date, startAt: s.arriveAt, endDay: t.date, endAt: s.departAt,
-          duration: hm(elapsed(s.arriveAt, s.departAt)),
-          note: outing ? 'おでかけ先で滞在（児童は降車）' : '学校で待機',
+          duration: hm(elapsed(s.arriveAt, s.departAt)), note: '学校で待機',
         });
       }
       place = s.school; at = s.departAt || s.arriveAt;

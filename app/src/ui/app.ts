@@ -461,7 +461,7 @@ export class App {
           n ? `🚐 ${n}人 乗せて出発` : this.noRider || this.selCount === 0 ? '児童を乗せずに出発' : '乗せる児童を選んでください'}</button>
         ${kids.length ? `<button class="big secondary${this.noRider ? ' on' : ''}" data-testid="no-rider">${
           this.noRider ? '✓ 児童を乗せずに出発（選び直す）' : '児童を乗せずに出発する'}</button>` : ''}
-        <p class="note">滞在中は児童が降りているので、輸送記録では「待機（おでかけ先で滞在）」になります。</p></div>
+        <p class="note">行き先で過ごしている時間は、保険会社向けの輸送記録の運送時間には入りません。</p></div>
       <button class="link" data-testid="undo">↩ 到着を取り消す（行き先を間違えた）</button>
       <button class="link danger" data-testid="reset">⟳ この運行をリセット（最初からやり直す）</button>`;
   }

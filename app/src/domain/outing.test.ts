@@ -43,18 +43,30 @@ describe('おでかけ：乗っている児童', () => {
 describe('おでかけ：輸送記録（保険会社向け）', () => {
   const r = buildInsuranceReport([outing()], cfg, '2026-12');
 
-  it('行き・滞在・帰りの3行。行きと帰りは乗っている児童、滞在は待機', () => {
+  it('行きと帰りの2行（乗っている児童の氏名）。行き先での滞在は運送ではないので行を出さない', () => {
     expect(r.segments.map(s => [s.from, s.to, s.users, s.startAt, s.endAt, s.note])).toEqual([
       ['読谷村文化センター', '座喜味城', '山田そら、田中りおん', '10:00', '10:15', 'おでかけ'],
-      ['座喜味城', '座喜味城', '待機', '10:15', '12:10', 'おでかけ先で滞在（児童は降車）'],
       ['座喜味城', '読谷村文化センター', '山田そら、田中りおん', '12:10', '12:30', 'おでかけ'],
     ]);
   });
   it('自動車登録番号が入る', () => {
     expect(r.segments[0]!.regno).toBe('沖縄300あ12-34');
   });
-  it('1日の運送時間は、出発から帰着まで（学校での待機と同じ扱い）', () => {
-    expect(r.daily).toEqual([{ date: '2026-12-18', driver: '運転者A', total: '2時間30分', bracket: '2時間超3時間以内' }]);
+  it('1日の運送時間に、行き先での滞在は入れない（行き15分＋帰り20分＝35分）', () => {
+    expect(r.daily).toEqual([{ date: '2026-12-18', driver: '運転者A', total: '0時間35分', bracket: '1時間以内' }]);
+  });
+  it('行き先を2か所まわったときも、それぞれの滞在を引く', () => {
+    const two = outing({ returnAt: '13:00', stops: [
+      { school: '座喜味城', arriveAt: '10:15', departAt: '11:00', count: 2, riders: [SORA, RION] },
+      { school: '残波岬', arriveAt: '11:20', departAt: '12:40', count: 2, riders: [SORA, RION] }] });
+    // 行き15分＋移動20分＋帰り20分＝55分（滞在45分と80分は入れない）
+    expect(buildInsuranceReport([two], cfg, '2026-12').daily[0]!.total).toBe('0時間55分');
+  });
+  it('同じ日の送迎とおでかけは、運転者ごとに合わせて数える（送迎は学校での待機も含む）', () => {
+    const school: Trip = { ...outing(), id: 's2', kind: undefined, startRiders: undefined, startCount: undefined,
+      stops: [{ school: '渡慶次小学校', arriveAt: '13:15', departAt: '13:30', count: 1, riders: [SORA] }],
+      departAt: '13:00', returnAt: '13:50' };
+    expect(buildInsuranceReport([outing(), school], cfg, '2026-12').daily[0]!.total).toBe('1時間25分');   // 35分＋50分
   });
   it('学校からの送迎の輸送記録は、これまでと変わらない', () => {
     const school: Trip = { ...outing(), id: 's1', kind: undefined, startRiders: undefined, startCount: undefined,
