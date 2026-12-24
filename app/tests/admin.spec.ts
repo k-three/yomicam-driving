@@ -422,3 +422,17 @@ test('設定：おでかけ先が最初から入っていて、区間距離に�
   await expect(page.getByRole('dialog').locator('textarea[name=places]')).toHaveValue('座喜味城\n残波岬\nむら咲むら');
   await expect(page.getByRole('dialog').locator('tr[data-dist]').last().locator('input')).toHaveValue('3.7');
 });
+
+test('設定：児童に「送迎」と「在籍」の2つのチェックがある', async ({ page }) => {
+  await page.goto('admin.html?mock=1');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const head = dialog.locator('table', { has: page.locator('[data-kids]') }).locator('th');
+  await expect(head).toContainText(['氏名（報告書用）', '表示名', '学校', '学年', '送迎', '在籍']);
+  // 保護者が送り迎えする子：送迎なし・在籍あり
+  const haruto = dialog.locator('tr[data-kid]', { has: page.locator('input[value="高橋はると"]') });
+  await expect(haruto.locator('input[name^=k-active-]')).not.toBeChecked();
+  await expect(haruto.locator('input[name^=k-enrolled-]')).toBeChecked();
+  const mio = dialog.locator('tr[data-kid]', { has: page.locator('input[value="伊藤みお"]') });
+  await expect(mio.locator('input[name^=k-enrolled-]')).not.toBeChecked();
+});

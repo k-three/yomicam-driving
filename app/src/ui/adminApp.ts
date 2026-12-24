@@ -3,7 +3,7 @@
  *   2. おかしい記録をその場で直す（見えるだけでなく直せること）
  *   3. 月次の帳票を作る（印刷／PDF と Excel）
  */
-import type { AlcoholCheck, Config, Finding, Trip } from '../domain/types';
+import { enrolledKids, type AlcoholCheck, type Config, type Finding, type Trip } from '../domain/types';
 import type { Snapshot, Store } from '../store/store';
 import { InputError } from '../store/store';
 import { buildBoard } from '../domain/status';
@@ -244,7 +244,7 @@ export class AdminApp {
     on('[data-act=sos]', () => openEmergency({
       incident: this.snap!.incident, config: this.config,
       who: '管理者', vehicle: '', place: '', via: '管理画面',
-      kids: this.config.children.filter(c => c.active),
+      kids: enrolledKids(this.config),
       raise: input => this.run(() => this.store.raiseIncident(input), '全員の画面に「緊急対応中」を出しました'),
       close: (id, outcome, note, by) => this.run(
         () => this.store.closeIncident(id, outcome, { by, note }),

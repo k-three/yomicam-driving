@@ -594,3 +594,29 @@ test('運行を修正して保存しても、乗せた児童の名前が消え�
   await expect(dialog).toBeHidden();
   await expect(page.locator('.log').first()).toContainText('そら');
 });
+
+test('おでかけ：学校からの送迎を使わない子も選べる。退所した子は出ない', async ({ page }) => {
+  await unlock(page);
+  // はると＝保護者が送り迎えする子（送迎のチェックなし・在籍）、みお＝退所した子（在籍のチェックなし）
+  await page.evaluate(() => (window as unknown as { seedKids: () => void }).seedKids());
+  await page.getByTestId('alc-record-運転前').click();
+
+  await page.getByTestId('outing').click();
+  await expect(page.getByRole('button', { name: /はると/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /みお/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'やめる（出発しない）' }).click();
+
+  // 運行していないときの緊急（拠点など）の候補には、在籍の子が全員出る
+  await page.getByTestId('sos').click();
+  const sos = page.getByRole('dialog');
+  await sos.getByTestId('kind-所在不明').click();
+  await expect(sos.getByRole('button', { name: /はると/ })).toBeVisible();
+  await expect(sos.getByRole('button', { name: /みお/ })).toHaveCount(0);
+  await sos.getByRole('button', { name: '閉じる' }).click();
+
+  // 学校からの送迎では、はるとは候補に出ない（その学校で送迎を使う子だけ）
+  await page.getByTestId('depart').click();
+  await page.getByRole('button', { name: /読谷小学校/ }).click();
+  await expect(page.locator('.kid', { hasText: 'はると' })).toHaveCount(0);
+  await expect(page.locator('.kid', { hasText: 'みお' })).toHaveCount(0);
+});

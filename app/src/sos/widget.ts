@@ -13,6 +13,7 @@
 import styles from '../ui/styles.css?inline';
 import board from '../ui/board.css?inline';
 import type { Snapshot, Store } from '../store/store';
+import { enrolledKids } from '../domain/types';
 import { MemoryStore } from '../store/memory';
 import { FirestoreStore } from '../store/firestore';
 import { currentDriverUser, signInAdmin, signInDriver } from '../store/auth';
@@ -137,7 +138,7 @@ export async function open() {
     askWho: { initial, suggestions: [...new Set([...c.drivers, ...c.contacts.map(x => x.name)])] },
     // 送迎以外の場面が多いので、拠点を先に出す
     placeChoices: [...c.bases, ...c.schools],
-    kids: c.children.filter(k => k.active),
+    kids: enrolledKids(c),
     host: root(),
     raise: input => {
       remember(input.driver);

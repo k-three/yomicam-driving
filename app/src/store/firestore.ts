@@ -139,7 +139,8 @@ function toConfig(d: Doc | null): Config {
   const children = Array.isArray(d.children)
     ? (d.children as Doc[]).map(c => ({
         name: String(c.name ?? ''), alias: String(c.alias ?? c.name ?? ''),
-        school: String(c.school ?? ''), grade: String(c.grade ?? ''), active: c.active !== false }))
+        school: String(c.school ?? ''), grade: String(c.grade ?? ''), active: c.active !== false,
+        enrolled: c.enrolled !== false }))
     : [];
   const contacts = Array.isArray(d.contacts)
     ? (d.contacts as Doc[]).map(c => ({

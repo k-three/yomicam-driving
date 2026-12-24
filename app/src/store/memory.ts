@@ -54,6 +54,10 @@ export class MemoryStore implements Store {
       { name: '田中りおん', alias: 'りおん', school: '渡慶次小学校', grade: '3年', active: true },
       { name: '佐藤まいら', alias: 'まいら', school: '古堅小学校', grade: '2年', active: true },
       { name: '鈴木こあ', alias: 'こあ', school: '喜名小学校', grade: '5年', active: true },
+      // 保護者が送り迎えする子（学校からの送迎は使わないが、おでかけには行く）
+      { name: '高橋はると', alias: 'はると', school: '読谷小学校', grade: '4年', active: false },
+      // 退所した子（どこにも出さない）
+      { name: '伊藤みお', alias: 'みお', school: '渡慶次小学校', grade: '6年', active: false, enrolled: false },
     ] };
     this.emit();
   }

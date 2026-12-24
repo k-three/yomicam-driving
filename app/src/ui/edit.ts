@@ -252,7 +252,10 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
     <td><input name="k-alias-${i}" value="${esc(c.alias)}" placeholder="たろう"></td>
     <td><input name="k-school-${i}" value="${esc(c.school)}" placeholder="◯◯小学校"></td>
     <td><input name="k-grade-${i}" value="${esc(c.grade)}" placeholder="1年"></td>
-    <td><input name="k-active-${i}" type="checkbox"${c.active ? ' checked' : ''}></td>
+    <td><input name="k-active-${i}" type="checkbox"${c.active ? ' checked' : ''}
+      title="学校からの送迎を使う（その学校の候補に出す）"></td>
+    <td><input name="k-enrolled-${i}" type="checkbox"${c.enrolled !== false ? ' checked' : ''}
+      title="在籍している（おでかけ・緊急の候補に出す）。退所したら外す"></td>
     <td><button type="button" class="mini danger" data-del-kid="${i}">削除</button></td></tr>`;
   const d = dialog('設定（マスタ）', `
     <p class="sub note">1行に1つ。ここを直すと運転手アプリの選択肢も変わります。</p>
@@ -264,12 +267,14 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       ${row('拠点・到着場所', `<textarea name="bases" rows="4">${lines(config.bases)}</textarea>`)}
       ${row('確認者', `<textarea name="inspectors" rows="4">${lines(config.inspectors)}</textarea>`)}
     </div>
-    <p class="sub">送迎する児童</p>
+    <p class="sub">児童</p>
     <p class="note">氏名はこのリポジトリには入れず、ここから登録して保存します。<br>
       <b>氏名</b>は報告書に載る正式な名前、<b>表示名</b>はふだん画面に出す呼び名です。
-      <b>学校</b>は、その学校ボタンを押したときに候補として出すために使います。</p>
+      <b>学校</b>は、その学校ボタンを押したときに候補として出すために使います。<br>
+      <b>送迎</b>：学校からの送迎を使う子にチェック（保護者が送り迎えする子は外す）。
+      <b>在籍</b>：おでかけ・緊急の候補に出す。退所した子だけ外してください。</p>
     <table class="stops"><thead><tr>
-      <th>氏名（報告書用）</th><th>表示名</th><th>学校</th><th>学年</th><th>送迎</th><th></th></tr></thead>
+      <th>氏名（報告書用）</th><th>表示名</th><th>学校</th><th>学年</th><th>送迎</th><th>在籍</th><th></th></tr></thead>
       <tbody data-kids>${config.children.map(kidRow).join('')}</tbody></table>
     <button type="button" class="mini" data-add-kid>＋ 児童を追加</button>
 
@@ -363,7 +368,7 @@ export function openConfigEditor(config: Config, handlers: { save: (c: Config) =
       children.push({
         name, alias: val(tr, `k-alias-${i}`) || name,
         school: val(tr, `k-school-${i}`), grade: val(tr, `k-grade-${i}`),
-        active: checked(tr, `k-active-${i}`),
+        active: checked(tr, `k-active-${i}`), enrolled: checked(tr, `k-enrolled-${i}`),
       });
     }
     const drivers = list('drivers'), schools = list('schools');

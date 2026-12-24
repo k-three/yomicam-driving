@@ -3,7 +3,7 @@
  *  - 運転前が無いあいだは運転後を記録できない
  *  - 乗車人数を選ぶまで学校を出発できない
  *  - どの画面からでも運行をリセットできる */
-import type { AlcoholCheck, Child, Config, Trip } from '../domain/types';
+import { enrolledKids, pickupKids, type AlcoholCheck, type Child, type Config, type Trip } from '../domain/types';
 import { InputError, type Snapshot, type Store } from '../store/store';
 import { normResult, normSchool } from '../domain/time';
 import { aboard, isOuting, riderAliases, totalCount } from '../domain/reports';
@@ -196,7 +196,7 @@ export class App {
     const here = open ? this.childrenAt(open.school) : [];
     const seen = new Set<string>();
     const kids = [...onboard, ...here].filter(c => !seen.has(c.name) && seen.add(c.name));
-    if (!kids.length) kids.push(...this.config.children.filter(c => c.active));
+    if (!kids.length) kids.push(...enrolledKids(this.config));
     openEmergency({
       incident: this.snap?.incident ?? null, config: this.config,
       who: this.driver || '運転者', vehicle: this.vehicle, place, kids, via: '送迎記録',
@@ -394,7 +394,8 @@ export class App {
 
   // ---------------------------------------------------------- おでかけ
 
-  private activeKids(): Child[] { return this.config.children.filter(c => c.active); }
+  /** おでかけで選べる児童。学校からの送迎を使わない子も含める（在籍していれば出す） */
+  private activeKids(): Child[] { return enrolledKids(this.config); }
 
   /** 児童を名前で選ぶか、未登録なら人数で選ぶ。送迎とおでかけで同じ見た目にする */
   private kidPicker(title: string, kids: Child[], withZero: boolean) {
@@ -417,7 +418,8 @@ export class App {
       + `<div class="card">${this.kidPicker('乗せる児童をタップ', kids, false)}
         <button class="big" data-testid="outing-depart"${n ? '' : ' disabled'}>${
           n ? `🌳 ${n}人 乗せて出発（おでかけ）` : '乗せる児童を選んでください'}</button>
-        <p class="note">行き先は、着いたときに選びます。</p></div>
+        <p class="note">行き先は、着いたときに選びます。一覧に出ない児童は、管理画面の設定「児童」で登録してください
+          （「在籍」にチェックが入っている児童が出ます）。</p></div>
       <button class="link" data-testid="outing-cancel">やめる（出発しない）</button>`;
   }
 
@@ -469,7 +471,7 @@ export class App {
   /** その学校で乗る児童。学校名の表記ゆれ（渡慶次小／渡慶次小学校）を吸収する */
   private childrenAt(school: string): Child[] {
     const key = normSchool(school);
-    const all = this.config.children.filter(c => c.active);
+    const all = pickupKids(this.config);
     const here = all.filter(c => normSchool(c.school) === key);
     // その学校の登録が無ければ、全員を出す（登録漏れで記録できなくならないように）
     return here.length ? here : all;

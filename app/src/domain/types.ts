@@ -100,8 +100,16 @@ export type Child = {
   /** どの学校で乗るか。学校ボタンから絞り込むのに使う */
   school: string;
   grade: string;
+  /** 学校からの送迎で、その学校の候補に出す。保護者が送り迎えする子は外す */
   active: boolean;
+  /** 在籍している（おでかけ・緊急の候補に出す）。退所した子だけ false にする。持たない記録は在籍とみなす */
+  enrolled?: boolean;
 };
+
+/** 在籍している児童。おでかけや緊急では、学校からの送迎を使わない子も対象になる */
+export const enrolledKids = (c: { children: Child[] }) => c.children.filter(k => k.enrolled !== false);
+/** 学校からの送迎を使う児童 */
+export const pickupKids = (c: { children: Child[] }) => enrolledKids(c).filter(k => k.active);
 
 /** 緊急時の連絡先。上から順に優先。実名と電話番号はこのリポジトリに置かず、
  *  管理画面の「設定」から登録して Firestore（config/master）に保存する。 */
